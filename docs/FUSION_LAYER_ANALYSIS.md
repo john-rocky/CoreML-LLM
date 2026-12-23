@@ -89,7 +89,7 @@ of the model topology and should transfer.
 but that delta is inside the noise floor of the low band: every layer in
 L1..L11 has logp within ~4 nats of every other (all close to
 near-uniform), i.e. no shallow layer is a meaningfully better "low
-feature" than another by this measure. The user's two proposed shifts
+feature" than another by this measure. The two proposed shifts
 (shifted-outward [2,17,32], tighter [11,17,23]) are both clearly
 **worse** than the current triple: [2,17,32] loses 7 nats (switching
 high=34 to 32 drops logp by 10.7), and [11,17,23] loses 28 nats (dropping

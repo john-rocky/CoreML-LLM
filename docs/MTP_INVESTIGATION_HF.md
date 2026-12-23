@@ -20,8 +20,8 @@ that Path A could have / should have reused.
   `self.model` and `self.lm_head`; `forward()` returns a single
   `(B, T, vocab)` logits tensor per step. No files with `mtp`, `drafter`,
   `multi_token`, or `speculative` in the name.
-- **Google's own statement (quoted via FlowHunt article attributing @srikanta-221,
-  a Google engineer) confirms the exclusion is deliberate**: *"The public model
+- **Google's own statement (quoted via a FlowHunt article)
+  confirms the exclusion is deliberate**: *"The public model
   exposes only a standard autoregressive interface 'for broad compatibility.'
   MTP heads are excluded from the model config, forward pass, and checkpoint."*
   MTP weights live only inside the LiteRT-LM `.litertlm` export that Path A
@@ -191,8 +191,7 @@ v5 vision, USM audio. No MTP / drafter surface mentioned.
 
 - https://www.flowhunt.io/blog/gemma-4-released-without-mtp-multi-token-prediction/
 
-The article attributes the decision to a Google engineer (handle
-`@srikanta-221`) and quotes:
+The article quotes:
 
 > "The public model exposes only a standard autoregressive interface 'for
 > broad compatibility.' MTP heads are excluded from the model config, forward

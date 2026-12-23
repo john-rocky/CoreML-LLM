@@ -320,11 +320,6 @@ else from the LiteRT-LM read costs more time than it returns.
    somewhere in `ChunkedEngine.swift` — the audit found no PR but the
    codebase is large. If `optimizationHints.reshapeFrequency` is
    already set, §3.1's effort drops to ~2 hours.
-2. SRAM cliff measurement: who has the iPhone 17 Pro + Instruments
-   environment ready for the 0.5-day audit?
-3. 11c Phase 0 audit (per `KICKOFF_11C.md`) — is it scheduled? §3.3's
-   dual-buffer-via-copy implementation choice should be raised at the
-   Phase 0 review, not before.
 
 ---
 

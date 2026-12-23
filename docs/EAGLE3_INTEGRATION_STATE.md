@@ -39,7 +39,7 @@ Root cause for Phase 3 miss: **two independent blockers must be fixed together**
 
 ## Training artifacts (source of truth)
 
-All at `/Users/daisukemajima/Downloads/eagle3_draft/`:
+All at `eagle3_draft/`:
 
 | File | Notes |
 |---|---|
@@ -51,7 +51,7 @@ All at `/Users/daisukemajima/Downloads/eagle3_draft/`:
 
 ## Converted CoreML artifacts (on disk)
 
-All under `/Users/daisukemajima/Downloads/CoreML-LLM/output/`:
+All under `CoreML-LLM/output/`:
 
 | File | Size | Outputs (incl. EAGLE-3 additions) | Built by |
 |---|---:|---|---|
@@ -258,7 +258,7 @@ Even with a perfect draft, current implementation cannot beat baseline:
 ### Step 0: check out the right branch
 
 ```bash
-cd /Users/daisukemajima/Downloads/CoreML-LLM
+cd CoreML-LLM
 git checkout feature/eagle3-speculative
 source conversion/.venv/bin/activate
 ```
@@ -285,7 +285,7 @@ python conversion/build_eagle3_verify.py --output ./output/eagle3-chunks
 
 # Draft + fusion (~3 min)
 python conversion/build_eagle3.py \
-    --ckpt /Users/daisukemajima/Downloads/eagle3_draft/eagle3_draft_best.pt \
+    --ckpt eagle3_draft/eagle3_draft_best.pt \
     --output ./output/eagle3_draft.mlpackage \
     --fusion-output ./output/eagle3_fusion.mlpackage \
     --palettize-int4
@@ -349,7 +349,7 @@ Bench in `Examples/CoreMLLLMChat` at 10-minute thermal-stable steady state. Comp
 ## First steps
 
 ```bash
-cd /Users/daisukemajima/Downloads/CoreML-LLM
+cd CoreML-LLM
 git checkout feature/eagle3-speculative
 source conversion/.venv/bin/activate
 ls -la output/eagle3_*.mlpackage output/eagle3-chunks/*.mlpackage

@@ -5,7 +5,7 @@ warnings.filterwarnings("ignore")
 import torch
 from transformers import Gemma4ForConditionalGeneration, Gemma4Processor
 
-MODEL = "/Users/daisukemajima/Documents/Models/gemma4-e2b/hf_model"
+MODEL = "path/to/gemma4-e2b/hf_model"
 
 print("loading model (CPU, fp16)...")
 m = Gemma4ForConditionalGeneration.from_pretrained(
