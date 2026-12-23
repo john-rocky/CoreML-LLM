@@ -84,16 +84,6 @@ verify Llama-3 RoPE scaling. Half a day.
 - **Cohere R7B / Mistral 7B / Qwen3-8B** — exceed iPhone ANE compile budget;
   Mac-only would still need 4-chunk split
 
-## Recommended porting order
-
-1. **Qwen3-1.7B-Instruct** — almost zero code; validates the new `qwen3.py`
-   path on a real instruct model; ships fastest.
-2. **Gemma 3 4B (QAT)** — reuses Gemma 4 SWA chunking; native INT4 weights;
-   Google brand recognition.
-3. **Llama-3.2-3B-Instruct** — most-requested by community; ANEMLL parity check.
-4. **SmolLM3-3B** — best quality/size at 3B class; Apache 2.0; differentiator.
-5. (later) Qwen3-4B-Instruct-2507, Phi-4-mini, Ministral-3-3B.
-
 ## What infrastructure we have ready
 
 - `conversion/models/qwen3.py` — Qwen3 architecture (QK-norm, tied embed)

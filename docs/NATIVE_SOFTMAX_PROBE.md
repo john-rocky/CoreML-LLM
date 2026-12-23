@@ -49,8 +49,8 @@ ANE on device.
 
 ## Verdict — skip on shipping path
 
-Reverted the swap. Moving to HF re-upload and ship PR #131's 34.2
-tok/s 3-chunk as the current ANE-only ceiling.
+Reverted the swap. PR #131's 34.2
+tok/s 3-chunk stays the current ANE-only ceiling.
 
 ## Artifact
 

@@ -1,6 +1,6 @@
 # MTP Path A — Post-mortem autopsy
 
-**Status:** 2026-04-17. Post-mortem investigation of the Path A failure (0% acc on iPhone, 0/5 argmax match on Mac TFLite probe in `MTP_INTEGRATION_RESULTS.md §5`). Task was to determine whether the prior "trained for W4A8 quant regime" explanation is the full story, or whether a tensor-layout / dequant / tokenizer bug is hiding behind it.
+**Status:** 2026-04-17. Post-mortem investigation of the Path A failure (0% acc on iPhone, 0/5 argmax match on Mac TFLite probe in `MTP_INTEGRATION_RESULTS.md §5`). The question: is the prior "trained for W4A8 quant regime" explanation the full story, or is a tensor-layout / dequant / tokenizer bug hiding behind it?
 
 ---
 
@@ -8,7 +8,7 @@
 
 - **Real root cause:** target-distribution mismatch (Google's drafter was trained against LiteRT's W4A8-quantized main LLM, not against the fp HF Gemma 4 checkpoint). Diagnostic evidence: fp32 PyTorch port of the extracted drafter achieves **cosine similarity 0.9935 with HF target's next-token logits** on 32 prompts, but only **3.1% top-1 / 6.2% top-5 argmax match**. Logits are nearly co-linear but shifted just enough to cross argmax boundaries — the classic signature of a small systematic bias, not a weight/transpose break.
 - **Weights are reusable in principle, but not at greedy-argmax quality.** Median rank of the correct target token in the drafter's distribution is **2499 / 262144**, and the correct token lies in the top-1000 for 38% of cases. A drafter whose extraction was structurally broken (wrong transpose, wrong dequant sign, wrong vocab) would have cosine ≪ 0.5 and median rank ≫ 100k. Ours does not.
-- **Path A is not rehabilitatable at zero training cost.** The extracted artifact cannot be bolted onto our fp target and recover the 56.5 tok/s acceptance Google gets. A cheap fix (fine-tune the drafter's last 1–2 layers + lm_head against our fp target's next-token output on a small corpus) is plausible but architecturally overlapping with the already-shelved Path C. Recommendation: keep Path A parked unless we first eliminate Priority 11c (verify-chunk fp16 drift), which is the bigger blocker for any drafter on this target.
+- **Path A is not rehabilitatable at zero training cost.** The extracted artifact cannot be bolted onto our fp target and recover the 56.5 tok/s acceptance Google gets. A cheap fix (fine-tune the drafter's last 1–2 layers + lm_head against our fp target's next-token output on a small corpus) is plausible but architecturally overlapping with the already-shelved Path C. Recommendation: keep Path A parked unless we first eliminate the verify-chunk fp16 drift, which is the bigger blocker for any drafter on this target.
 
 ---
 
@@ -117,7 +117,7 @@ Extracted the SentencePiece ModelProto directly from `gemma-4-E2B-it.litertlm`:
 - `trainer_spec` at `4721699..4721761` (60 bytes)
 - `normalizer_spec` at `4721761..4721781` (18 bytes, name = `"identity"`)
 
-Wrote the reconstructed SP model to `/tmp/litert_sp.model` and loaded it with `sentencepiece 0.2.1`.
+Wrote the reconstructed SP model to a temporary file and loaded it with `sentencepiece 0.2.1`.
 
 Results:
 
@@ -149,11 +149,11 @@ Example:
 
 ---
 
-## 5. fp32 forward diagnostic (Q1) — ran locally on Mac Studio
+## 5. fp32 forward diagnostic, run locally on Mac Studio
 
-**Script:** `/tmp/path_a_autopsy_fp32.py` (Q1) and `/tmp/path_a_rank_check.py` (follow-up rank analysis). Both standalone, not committed to repo.
+**Scripts:** two standalone scripts (the 32-prompt sweep and a follow-up rank analysis).
 
-**Compute budget used:** ~6 seconds for 32 prompts of HF forward + drafter forward (fp32 on CPU, 128 GB Mac Studio). No OOM risk.
+**Compute:** ~6 seconds for 32 prompts of HF forward + drafter forward (fp32 on CPU, 128 GB Mac Studio).
 
 **Method (identical to `conversion/test_mtp_tflite_acceptance.py` but for the *PyTorch* port and over 32 prompts instead of 5):**
 1. Load HF Gemma 4 E2B in fp32.
@@ -173,7 +173,7 @@ Example:
 | PyTorch drafter **top-5 match** | **2 / 32 = 6.3 %** | ~0.002 % |
 | PyTorch drafter **mean cosine with HF target logits** | **0.9935** | ~0 |
 
-Follow-up rank analysis (`/tmp/path_a_rank_check.py`, 16 prompts — where does `natural_next` rank inside the drafter's logit vector):
+Follow-up rank analysis (16 prompts: where does `natural_next` rank inside the drafter's logit vector):
 
 | Metric | Value |
 |---|---|
@@ -186,7 +186,7 @@ Follow-up rank analysis (`/tmp/path_a_rank_check.py`, 16 prompts — where does 
 
 Two numbers matter here:
 
-1. **Cosine 0.9935.** If any of the extraction-layer failure modes the task framed were true — a transposed weight on e.g. `q_proj`, a flipped INT4 sign-extension, a wrong norm applied, a tokenizer shift — the drafter's output distribution would be catastrophically wrong. Cosine of 0.99 over a 262k-dim logit vector is not survivable through a broken linear algebra pipeline.
+1. **Cosine 0.9935.** If any of the suspected extraction-layer failure modes were true — a transposed weight on e.g. `q_proj`, a flipped INT4 sign-extension, a wrong norm applied, a tokenizer shift — the drafter's output distribution would be catastrophically wrong. Cosine of 0.99 over a 262k-dim logit vector is not survivable through a broken linear algebra pipeline.
 
 2. **3.1% top-1 + median rank 2.5k.** The drafter's distribution *is* the target's distribution, scaled/shifted by a small bias that is nearly always enough to shuffle argmax (`gap` between drafter argmax and target token is typically 10–20 logit units) but not enough to push the target token out of the top-1% of the vocab. In at least one case the drafter's argmax was literally one token ID away from the target (`natural=236770 '1'` vs `drafter argmax=236769 ' '`, a non-space/space variant off by one scale ULP).
 
@@ -200,18 +200,9 @@ This is the *exact* signature we'd expect from "trained on a slightly-different 
 
 ### 5.4 No long-running script needed
 
-The full Q1 diagnostic finished in under 7 seconds on CPU. No training, no model download, no GPU required. Both scripts are in `/tmp/`:
-- `/tmp/path_a_autopsy_fp32.py` — 32-prompt top-1/top-5/cosine sweep
-- `/tmp/path_a_rank_check.py` — 16-prompt rank-of-target analysis
+The full diagnostic finished in under 7 seconds on CPU. No training, no model download, no GPU required.
 
-Reproduce with:
-```bash
-cd /Users/USER/Downloads/CoreML-LLM
-python3 /tmp/path_a_autopsy_fp32.py
-python3 /tmp/path_a_rank_check.py
-```
-
-(TFLite comparison path is coded into `/tmp/path_a_autopsy_fp32.py` but disabled at this install because `ai_edge_litert` requires Python 3.12; the 2026-04-14 commit `conversion/test_mtp_tflite_acceptance.py` already ran it at 0/5.)
+(The TFLite comparison was not part of this run because `ai_edge_litert` requires Python 3.12; the 2026-04-14 commit `conversion/test_mtp_tflite_acceptance.py` had already run it at 0/5.)
 
 ---
 
@@ -219,7 +210,7 @@ python3 /tmp/path_a_rank_check.py
 
 **The prior explanation ("Google MTP was trained for LiteRT's W4A8 quant regime, so fp targets don't match") is essentially correct, but needed to be upgraded from a hand-wavy hypothesis to a mechanism supported by numeric evidence.**
 
-Ranking the four candidate causes from the task brief:
+Ranking the four candidate causes:
 
 | Candidate | Verdict | Evidence |
 |---|---|---|
@@ -240,7 +231,7 @@ This is correct but underspecifies the magnitude: "close but wrong" is cosine 0.
 
 ## 7. Can we rehabilitate Path A cheaply?
 
-**Yes in principle; no in practice on the current roadmap.**
+**Yes in principle; no in practice while the verify drift is open.**
 
 ### Cheap(ish) rehabilitation options
 
@@ -250,19 +241,18 @@ This is correct but underspecifies the magnitude: "close but wrong" is cosine 0.
 
 ### Why this is NOT the right next step
 
-Per `MTP_PATH_C_FINDINGS.md §4.1` and `PRIORITY_ROADMAP.md` item 11c: **the verify-vs-decode fp16 drift on the target's chunks is a load-bearing blocker for ANY drafter at any acceptance rate**. At current verify multiplier (~2× decode), break-even acceptance on iPhone 17 Pro is **~77 %**. Even a perfect Path A fine-tune to 50–60 % acceptance is still net negative.
+Per `MTP_PATH_C_FINDINGS.md §4.1`: **the verify-vs-decode fp16 drift on the target's chunks is a load-bearing blocker for ANY drafter at any acceptance rate**. At current verify multiplier (~2× decode), break-even acceptance on iPhone 17 Pro is **~77 %**. Even a perfect Path A fine-tune to 50–60 % acceptance is still net negative.
 
 Therefore:
 
-- **If 11c closes** (verify multiplier drops to ~1.3× decode): break-even falls to ~30 %. At that point a Path A head-only fine-tune is a cheap ~1-day experiment worth running.
-- **If 11c does not close:** neither Path A nor Path C nor any other MTP drafter breaks even. The extraction stays a reference artifact only.
+- **If the verify drift is closed** (verify multiplier drops to ~1.3× decode): break-even falls to ~30 %. At that point a Path A head-only fine-tune is a cheap ~1-day experiment worth running.
+- **If the drift is not closed:** neither Path A nor Path C nor any other MTP drafter breaks even. The extraction stays a reference artifact only.
 
 ### Concrete recommendation
 
-1. Park Path A **as currently configured**, continue per the existing roadmap (close 11c first).
-2. Keep `output/mtp_probe/section_9.tflite` and `mtp_drafter.pt` on disk as reference artifacts. They are NOT broken.
-3. **Delete the stale empty `output/mtp_drafter.mlpackage`** (just a Manifest.json + empty Data/ dir). Not critical.
-4. If and when 11c closes, revisit Path A with the head-only fine-tune as the first experiment — it's the cheapest way to test whether a small distribution correction rescues an otherwise-sound extracted drafter, and takes ~1 day vs the ~5 days to retrain Path C-style modules from scratch.
+1. Park Path A **as currently configured** (close the verify drift first).
+2. `output/mtp_probe/section_9.tflite` and `mtp_drafter.pt` are reference artifacts. They are NOT broken.
+3. If and when the verify drift is closed, revisit Path A with the head-only fine-tune as the first experiment — it's the cheapest way to test whether a small distribution correction rescues an otherwise-sound extracted drafter, and takes ~1 day vs the ~5 days to retrain Path C-style modules from scratch.
 
 ### What Path A's failure really taught us
 
@@ -274,9 +264,9 @@ This is a reusable lesson for any future "extract Google's X" work: plan for a ~
 
 ---
 
-## 8. Which stop-cond fires
+## 8. Summary of the checks
 
-**"tokenizer-mismatch" → NO** (100 % match).
-**"weight-broken" → NO** (cosine 0.99, median rank of target = 2.5k / 262k, structure intact).
-**"fp32 works" → NO** (3.1 % top-1 is still below usable acceptance).
-**"other" → YES — distribution mismatch from quantized-target training.** The weights are fine; the bias is trained-in. Rehabilitation requires a small head-only fine-tune, which is only worth doing after 11c closes.
+**Tokenizer mismatch: NO** (100 % match).
+**Broken weights: NO** (cosine 0.99, median rank of target = 2.5k / 262k, structure intact).
+**Usable in fp32: NO** (3.1 % top-1 is still below usable acceptance).
+**Other: YES, distribution mismatch from quantized-target training.** The weights are fine; the bias is trained-in. Rehabilitation requires a small head-only fine-tune, which is only worth doing after the verify drift is closed.

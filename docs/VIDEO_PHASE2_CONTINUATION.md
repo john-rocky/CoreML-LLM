@@ -1,6 +1,6 @@
-# Gemma 4 Video Input — Phase 2 Continuation Guide
+# Gemma 4 Video Input — Phase 2
 
-Phase 1 (this branch) ships a working video path by average-pooling the
+Phase 1 ships a working video path by average-pooling the
 still-image encoder's 256 tokens/frame down to 64 in Swift. That fix was
 enough to unlock temporal reasoning (see MULTIMODAL.md), but it is a
 post-hoc workaround — the Gemma 4 team trained the model with a
@@ -8,8 +8,7 @@ separately-configured `video_processor` (`max_soft_tokens=70`) that pools
 inside the encoder. Phase 2 replaces our Swift-side pool with a
 CoreML-converted video-grade vision encoder.
 
-This doc is written for the next engineer (or a beefier build machine)
-to pick up cleanly. All Phase 1 code paths stay as fallback — Phase 2
+All Phase 1 code paths stay as fallback — Phase 2
 only adds a `vision_video.mlpackage` alongside the existing
 `vision.mlpackage`.
 
@@ -39,21 +38,11 @@ snapshot_download('google/gemma-4-E2B-it',
 
 ---
 
-## Task list
-
-1. Add a video-grade vision encoder to the conversion script.
-2. Swap the Phase 1 2×2 pool for the real encoder output in Swift.
-3. Validate parity (HF reference vs. our output) on a known clip.
-4. Ship.
-
----
-
 ## Step 1 — Add `vision_video.mlpackage` conversion
 
 The existing `conversion/convert_gemma4_multimodal.py` calls
 `save_vision_weights(hf_model, args.output)` which currently only dumps
-an `.npz` — the still-image `vision.mlpackage` shipped on HF was built
-with an out-of-tree script. **The quickest Phase 2 path is: trace
+an `.npz`. **The quickest Phase 2 path is: trace
 `hf_model.model.vision_tower` twice** — once at the image-path resolution
 and once at the video-path resolution — and emit two `.mlpackage`s.
 
@@ -257,7 +246,7 @@ macro content (object names, motion direction) even if phrasing differs.
 
 ---
 
-## Step 4 — Ship (done 2026-04-15)
+## Step 4 — Shipped (2026-04-15)
 
 All of the following shipped on `feat/gemma4-video-input` → merged
 into `main` as PR #81:
@@ -272,13 +261,6 @@ into `main` as PR #81:
   files; bundle size bumped 2.8 GB → 3.1 GB.
 - End-to-end verified on iPhone 17 Pro (iOS 26.4): clean install →
   `Get Model` → video picker → output matches HF forward.
-
-Follow-up (deferred, not blocking):
-- Audit `tokensPerFrame` default once every shipped model bundle has
-  the video encoder, then delete the pool-fallback branch in
-  `concatFrameFeatures`.
-- Re-build the decoder on 8K chunks and bump `maxFrames` to 24 so
-  Gemma 4's 60 s / 1 fps budget fits in a single prefill.
 
 ---
 
@@ -304,7 +286,7 @@ Follow-up (deferred, not blocking):
      are contained in `trace_video_vision.py`; upstreaming to
      coremltools is optional.
 
-  (Historical notes from the original 1.5 hr spike, kept for context:)
+  (Notes from the first attempt:)
   - Env that works: **Python 3.11 + `transformers@main` (5.6.0.dev0) +
     `torch 2.7.0` + `coremltools 9.0` + `accelerate 1.13`** via `uv`.
     Python 3.9 is too old for transformers main.
@@ -332,7 +314,7 @@ Follow-up (deferred, not blocking):
     that was `aten::clamp` on int position_ids being silently
     promoted to fp32.
 
-### Reproduce the exact state Phase 2 stopped at
+### Reproducing the trace and convert
 
 ```bash
 # 1. env
@@ -347,7 +329,7 @@ python -c "from huggingface_hub import snapshot_download; \
     local_dir='$HOME/Documents/Models/gemma4-e2b/hf_model', \
     allow_patterns=['*.safetensors','*.json','tokenizer*','*.jinja'])"
 
-# 3. reproduce the failure
+# 3. trace and convert
 python conversion/phase2/trace_video_vision.py
 ```
 
@@ -365,29 +347,10 @@ parity check...
   max abs diff: 0.0098
 ```
 
-Phase 2 convert is unblocked. Remaining work: productionize the
-converter into `conversion/models/gemma4_vision.py` + CLI flag, then
-wire the Swift side (Steps 2–4 above).
 - **ANE placement**: the still-image encoder runs `.cpuAndGPU` by design
   (see BENCHMARKING.md). The video encoder inherits the same constraint
-  unless ANE-friendly ops can be substituted. Do not chase ANE placement
-  for the video encoder in Phase 2 — correctness first.
+  unless ANE-friendly ops can be substituted.
 - **`num_frames=32` on mobile**: HF recommends sampling 32 frames for
   E2B at 1 fps. On a 2K chunk you can only fit ~7. Don't bump
   `maxFrames` in `VideoProcessor.Options` past what the chunk size
-  actually allows. Wait for 8K chunks (see `MOBILE_2K_COMPETITIVE_PLAN.md`).
-
----
-
-## File inventory for Phase 2
-
-| Path                                                 | Change               |
-|------------------------------------------------------|----------------------|
-| `conversion/phase2/trace_video_vision.py`            | **starting point** — partial trace+convert, blocked in MIL cast |
-| `conversion/phase2/probe_vision.py`                  | reference: confirms `(64,1536)` output for 24×24 patches |
-| `conversion/models/gemma4_vision.py`                  | add video converter (productionize phase2/)  |
-| `conversion/convert_gemma4_multimodal.py`            | `--video-vision` flag|
-| `Sources/CoreMLLLM/CoreMLLLM.swift`                  | load/use new encoder |
-| `Sources/CoreMLLLM/VideoProcessor.swift`             | doc tweaks only      |
-| `Sources/CoreMLLLM/ModelDownloader.swift`            | new artifact in manifest |
-| `docs/MULTIMODAL.md`                                 | remove Phase 1 hack note |
+  actually allows. Wait for 8K chunks.

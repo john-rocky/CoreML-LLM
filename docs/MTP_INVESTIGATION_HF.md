@@ -40,8 +40,6 @@ direct consequence.
 `model.safetensors`, single-file, 10.2 GB, `metadata = {"format":"pt"}`,
 2011 tensors total. All BF16.
 
-Source archive: `/Users/USER/Downloads/CoreML-LLM/conversion/output/gemma4-e2b-final/hf_model/model.safetensors`.
-
 ### 2.1 Counts by subsystem
 
 | Subsystem | Tensor count | Notes |
@@ -232,7 +230,7 @@ Those weights ship only in the LiteRT container.
 
 **Verdict: "weights never existed in HF base."**
 
-This is the cleanest of the three stop conditions. Specifically:
+Specifically:
 
 1. The HF safetensors are a faithful dump of `Gemma4ForConditionalGeneration`
    with multimodal encoders. It is complete for its declared architecture.
@@ -256,8 +254,6 @@ This is the cleanest of the three stop conditions. Specifically:
   targets. The only way to make Path A work is to retrain the drafter
   against our HF-fp16 forward (which collapses into Path C territory —
   already shelved for different reasons, see `MTP_PATH_C_FINDINGS.md`).
-- Any future "just extract MTP from Google" plan should be killed at the
-  meeting, not the retrospective.
 - If a HF-side MTP release ever lands (watch `config.json` for
   `num_mtp_heads` or a new `lm_head_mtp_*` tensor prefix on future snapshots
   of `google/gemma-4-E2B*`), the math changes. Current snapshot

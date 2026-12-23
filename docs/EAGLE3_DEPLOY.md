@@ -1,12 +1,12 @@
 # EAGLE-3 Speculative Decoding — Deployment Guide
 
-Trained draft checkpoint → iPhone ANE pipeline. This doc is the shared contract
+Trained draft checkpoint → iPhone ANE pipeline. This doc describes the interface
 between training (Colab), conversion (Mac), target-chunk surgery
-(build_speculative.py owner), and Swift integration.
+(`build_speculative.py`), and Swift integration.
 
-**Status:** draft is training on Colab · conversion scaffold landed
-(`build_eagle3.py`) · target-chunk surgery + Swift verify loop pending · fixed
-K=3 for v1, dynamic tree for v2.
+**Status at the time of writing:** conversion scaffold landed
+(`build_eagle3.py`) · target-chunk surgery + Swift verify loop not yet done · fixed
+K=3 for v1.
 
 ---
 
@@ -80,7 +80,7 @@ python conversion/build_eagle3.py \
 ```
 Produces two mlpackages (see §4 for I/O contract).
 
-### 3.5 Target-chunk surgery — **OWNERSHIP: `build_speculative.py` editor**
+### 3.5 Target-chunk surgery (`build_speculative.py`)
 Add extra outputs to decode chunks so the draft's fusion can read multi-layer
 hidden states. Fusion layer indices are in `eagle3_config.json`:
 
@@ -103,7 +103,7 @@ the ones that *contain* layer 8, 17, 34. Exact indexing must be resolved against
 the current chunk split in `build_speculative.py`. Output tensors should be
 `(1, 1, H)` fp16 matching the target's per-layer hidden dim.
 
-### 3.6 Verify chunks with EnumeratedShapes — **OWNERSHIP: same as 3.5**
+### 3.6 Verify chunks with EnumeratedShapes
 Build `verify_chunk{1..4}_K3.mlpackage` with seq-dim enumerated over {1, 3}:
 - seq_dim=1: normal decode step
 - seq_dim=3: speculative verify step (batch of K=3 candidate tokens)
@@ -112,7 +112,7 @@ Per coremltools docs, EnumeratedShapes (not RangeDim) is required to keep all
 enumerated shapes on ANE. Weights are identical to decode chunks, only the
 shape envelope differs.
 
-### 3.7 Swift integration — **OWNERSHIP: `ChunkedEngine.swift` editor**
+### 3.7 Swift integration (`ChunkedEngine.swift`)
 New file (proposed): `Sources/CoreMLLLM/SpeculativeLoop.swift`.
 
 Responsibilities:
@@ -162,7 +162,7 @@ Compute unit: `.cpuAndNeuralEngine`. ~27 MB (3× Linear(H, H) palettized INT4).
 
 Compute unit: `.cpuAndNeuralEngine`. ~50 MB (INT4 palettized). T=1, no KV cache.
 
-### 4.3 Decode chunk output additions (spec for bench session)
+### 4.3 Decode chunk output additions
 Each `chunk{i}_decode.mlpackage` containing a layer index `idx in fusion_layers`
 must emit the POST-layer hidden state at that layer as an extra output:
 
@@ -172,7 +172,7 @@ must emit the POST-layer hidden state at that layer as an extra output:
   dtype:       fp16
 ```
 
-### 4.4 Verify chunks (spec for bench session)
+### 4.4 Verify chunks
 `verify_chunk{i}.mlpackage` is structurally the same as `chunk{i}_decode.mlpackage`
 but with the Q seq_dim enumerated over {1, 3}. Weights identical (share via
 symlink or build-time dedup). Must produce the same logit output shape, scaled
@@ -246,20 +246,7 @@ remainder of the session, report as warning.
 
 ---
 
-## 8. Next actions
-
-| Owner                 | Task                                                                     |
-|-----------------------|--------------------------------------------------------------------------|
-| training / Colab      | finish epoch 2, collect `eagle3_draft_best.pt` + `eagle3_eval.json`      |
-| conversion / this doc | run `build_eagle3.py`, produce two mlpackages                            |
-| **build_speculative.py editor** | add `hidden_at_L{i}` outputs for i ∈ fusion_layers      |
-| **build_speculative.py editor** | emit `verify_chunk{1..4}_K3.mlpackage` via EnumeratedShapes |
-| **ChunkedEngine editor**        | new `SpeculativeLoop.swift`; wire fusion + draft + verify  |
-| everyone              | benchmark on iPhone 17 Pro: ctx=2048 + ctx=8192, K=1 vs K=3              |
-
----
-
-## 9. References
+## 8. References
 - Training notebook: `conversion/train_eagle3_draft.ipynb`
 - Sanity test:      `conversion/test_eagle3_infer.py`
 - Conversion:       `conversion/build_eagle3.py`

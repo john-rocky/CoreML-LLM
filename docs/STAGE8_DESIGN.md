@@ -1,10 +1,9 @@
 # Stage 8: E4B + E2B Multimodal Stateful Engine — Implementation Plan
 
-**Status:** Phase A code complete (text-only E4B parity with E2B). Phase B (multimodal wiring) deferred to a follow-up session.
+**Status:** Phase A code complete (text-only E4B parity with E2B). Phase B (multimodal wiring) deferred.
 
-**Branch:** `feat/e4b-optimize-multimodal`
 **Date:** 2026-04-28
-**Predecessor docs:** `docs/MLSTATE_MULTIMODAL_PROBE.md`, `docs/HANDOFF_STAGE8_MLSTATE_MULTIMODAL.md`, `docs/SESSION_2026_04_27_STAGE6_MULTIMODAL.md`
+**Predecessor docs:** `docs/MLSTATE_MULTIMODAL_PROBE.md`
 
 ---
 
@@ -12,16 +11,16 @@
 
 Ship Gemma 4 E4B and E2B with the stateful Linear decode path **and** vision + video + audio multimodal input on iPhone 17 Pro. Reach the fastest decode tok/s the architecture allows while keeping multimodal correctness intact.
 
-**Scope split chosen on 2026-04-28:**
+**Scope split:**
 - **Option A** — separate Swift class `Gemma4StatefulMultimodalEngine`, leaving the legacy `Gemma4StatefulEngine` (text-only multifunction prefill_b8 path) untouched.
 - **E2B + E4B both get multimodal stateful** — same engine class drives both via `model_config.json`-derived dimensions.
 - **Existing HF repos preserved** — new `mlboydaisuke/gemma-4-{E2B,E4B}-stateful-multimodal-coreml` repos rather than mutating the existing stateful repos. Mirrors the dual-repo pattern.
 
 ---
 
-## What's already shipped (Phase A — code only, builds + iPhone gates pending)
+## What's already shipped (Phase A — code only, builds + iPhone tests pending)
 
-Two commits on `feat/e4b-optimize-multimodal`:
+Two commits:
 
 1. **`4665ab2`** — generalize 3-chunk + 4-chunk converters to E2B + E4B
    - `SWAStatefulMergedChunk23{,Prefill,Single,PrefillSingle}` accept `own_range` / `shared_range`. Defaults E2B (own=L8-14, shared=L15-24); E4B passes (12,24)/(24,33).
@@ -34,17 +33,11 @@ Two commits on `feat/e4b-optimize-multimodal`:
 2. **`2655c17`** — single-function T=288 prefill builder accepts E4B
    - `build_gemma4_stateful_singlefunc_prefill.py` plumbs `own_range` / `shared_range` through `convert_chunk2_merged_prefill`. Without this, on E4B the merged middle prefill chunk silently used E2B layer ranges.
 
-**Pending Phase A work (hardware-blocked):**
-- A4: Mac build (3-chunk decode + multifunction prefill_b8) — kicked off in background after this doc lands.
-- A4': Mac build (T=288 single-function prefill) for E2B + E4B — same session.
-- A5: iPhone 17 Pro A/B for E4B 3-chunk merged stateful Linear — needs device.
-- A6: HF upload `mlboydaisuke/gemma-4-E4B-stateful-coreml` once iPhone clears.
-
 ---
 
 ## Phase B — Stage 8 multimodal stateful engine
 
-### B1. T=288 single-function prefill mlpackages (DONE script-side, build pending)
+### B1. T=288 single-function prefill mlpackages (script done, build pending)
 
 E2B and E4B variants of:
 - `chunk_1_prefill_T288.mlpackage` (own KV)
@@ -275,11 +268,11 @@ Probe 1 only validated 12 GB iPhone 17 Pro at T=288. iPhone 15 / 16 / 17 non-Pro
 
 ---
 
-## Build commands (Phase A — kick off after this doc lands)
+## Build commands (Phase A)
 
 ```bash
 # Build 1: E4B 3-chunk merged decode + multifunction prefill_b8
-HF_DIR=/Users/USER/Downloads/CoreML-LLM/output/gemma4-e4b/hf_model
+HF_DIR="<work>/output/gemma4-e4b/hf_model"
 python conversion/build_gemma4_e2b_stateful_3chunks.py \
     --model gemma4-e4b \
     --hf-dir "$HF_DIR" \
@@ -306,7 +299,7 @@ python conversion/sanity_stateful_chunks.py \
 
 # Bundle assemble for sideload (assumes legacy E4B sidecars in
 # CoreML-LLM/output/gemma4-e4b/bundle):
-SIDECARS=/Users/USER/Downloads/CoreML-LLM/output/gemma4-e4b/bundle \
+SIDECARS="<work>/output/gemma4-e4b/bundle" \
 SRC_CHUNKS=/tmp/gemma4-e4b-stateful-3chunk \
 bash scripts/assemble_gemma4_stateful_e4b.sh
 ```
@@ -318,7 +311,5 @@ Both builds load the 15 GB E4B safetensors; estimated 60-120 min total. Run sequ
 ## Reference
 
 - `docs/MLSTATE_MULTIMODAL_PROBE.md` — probe 1 (T=288 chunk_1 compiles) + probe 2 (state bridge memcpy works).
-- `docs/HANDOFF_STAGE8_MLSTATE_MULTIMODAL.md` — original Stage 8 plan (5 steps).
-- `docs/SESSION_2026_04_27_STAGE6_MULTIMODAL.md` — Stage 6 multimodal in legacy engine (in-place patch; ours is fresh class).
-- Stage 6 commits: `origin/stage6-multimodal-stateful` (`02ac583`, `2432995`, `987ad86`) — port these helpers verbatim into new class.
+- Stage 6 commits: `origin/stage6-multimodal-stateful` (`02ac583`, `2432995`, `987ad86`).
 - `Sources/CoreMLLLM/Gemma4StatefulEngine.swift` — legacy engine, reference for the patterns we duplicate (mask filling, RoPE lookup, EmbeddingLookup wiring, position scratch, etc.).

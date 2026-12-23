@@ -233,14 +233,8 @@ LiteRT's drafter uses **JAX/TF-style paths** (from `jax2tf_arg_N/ReadVariableOp`
 | Option                                            | Verdict          | Rationale |
 |---------------------------------------------------|------------------|-----------|
 | (a) Re-run Path A with corrected tensor mapping   | **No — not the right fix.** | Path A's failure was never a tensor-name mapping issue; all 66 weights map cleanly (see §7). The failure mode is target-distribution mismatch between LiteRT's W4A8 quantised forward and our HF-fp trunk. Until we either (i) re-quantise our target to match W4A8 exactly, or (ii) run the drafter through a *post-hoc* hidden-state calibration layer, Path A stays at 0 % acceptance. Re-extracting is a no-op; the TFLite file is byte-identical. |
-| (b) Train from scratch (a second Path C attempt) | **Possibly — but only after Phase B verify-alignment lands.** | Path C's 38 % val / 17 % live gap was not a training problem — it was `PRIORITY_ROADMAP.md` item 11c (verify_qK vs decode_q1 fp16 drift on the target, not the drafter). A bigger/longer-trained drafter on the same target would hit the same 77 % break-even cliff. Re-training only becomes attractive if verify alignment closes and the break-even drops to ~55 %. At that point the $300–1000 / 5–10 A100 days investment is reasonable. Before that, it is burning money on the wrong lever. |
-| (c) Abandon MTP (continue with GPU Metal-LLM path) | **Yes, for the next ~2 weeks.** | The current on-device baseline is 31 tok/s (ANE, Gemma 4 E2B). LiteRT ships 56.5 tok/s on iPhone 17 Pro **GPU**, not ANE. We already have `llama.cpp Metal + spec decode` implementation. The cheapest path to beat 56.5 tok/s is finishing Phase 3 (ANE prefill + GPU decode mirror with ANY drafter, even prompt-lookup). MTP-specifically gains maybe +5 tok/s on top of GPU decode; GPU decode alone gains ~25 tok/s over our current ANE. The ordering matters. |
-
-**Recommended sequence:**
-1. Ship Phase 3 GPU decode (Metal) + any speculative drafter (prompt-lookup / shared-vocab / EAGLE-3 retry with corrected teacher forward). Measure tok/s uplift vs LiteRT.
-2. If (1) lands us at ≥55 tok/s without MTP — stop. MTP is unnecessary.
-3. If (1) lands at 40–54 tok/s — close verify-alignment (item 11c) and attempt either Path A-v2 (with hidden-state calibration patch) or a focused Path C retrain. Budget 5 A100 days for Path C; Path A-v2 is ~2 days of conversion work.
-4. If (1) lands below 40 tok/s — GPU decode itself is broken; MTP won't save it.
+| (b) Train from scratch (a second Path C attempt) | **Possibly — but only after verify alignment closes.** | Path C's 38 % val / 17 % live gap was not a training problem — it was verify_qK vs decode_q1 fp16 drift on the target, not the drafter. A bigger/longer-trained drafter on the same target would hit the same 77 % break-even cliff. Re-training only becomes attractive if verify alignment closes and the break-even drops to ~55 %. |
+| (c) Abandon MTP (continue with GPU Metal-LLM path) | **Yes.** | The current on-device baseline is 31 tok/s (ANE, Gemma 4 E2B). LiteRT ships 56.5 tok/s on iPhone 17 Pro **GPU**, not ANE. We already have `llama.cpp Metal + spec decode` implementation. The cheapest path to beat 56.5 tok/s is an ANE prefill + GPU decode mirror with ANY drafter, even prompt-lookup. MTP-specifically gains maybe +5 tok/s on top of GPU decode; GPU decode alone gains ~25 tok/s over our current ANE. The ordering matters. |
 
 ---
 
@@ -254,22 +248,21 @@ LiteRT's drafter uses **JAX/TF-style paths** (from `jax2tf_arg_N/ReadVariableOp`
 ## 10. File & URL references
 
 **Source code (read in full during this investigation):**
-- `/tmp/mtp_drafter.h` ← https://raw.githubusercontent.com/google-ai-edge/LiteRT-LM/main/runtime/executor/llm_litert_mtp_drafter.h
-- `/tmp/mtp_drafter.cc` ← https://raw.githubusercontent.com/google-ai-edge/LiteRT-LM/main/runtime/executor/llm_litert_mtp_drafter.cc
+- https://raw.githubusercontent.com/google-ai-edge/LiteRT-LM/main/runtime/executor/llm_litert_mtp_drafter.h
+- https://raw.githubusercontent.com/google-ai-edge/LiteRT-LM/main/runtime/executor/llm_litert_mtp_drafter.cc
 
-**Local artefacts (already in our repo):**
-- `/Users/USER/Downloads/CoreML-LLM/output/mtp_probe/section_9.tflite` (E2B drafter, 44.3 MB)
-- `/Users/USER/Downloads/CoreML-LLM/output/mtp_probe/section_9_weights.txt` (weight listing, 66 tensors)
-- `/Users/USER/Downloads/CoreML-LLM/conversion/extract_mtp_drafter.py`
-- `/Users/USER/Downloads/CoreML-LLM/conversion/mtp_drafter_model.py`
-- `/Users/USER/Downloads/CoreML-LLM/conversion/build_mtp_drafter.py`
+**Local artefacts and scripts:**
+- `output/mtp_probe/section_9.tflite` (E2B drafter, 44.3 MB)
+- `output/mtp_probe/section_9_weights.txt` (weight listing, 66 tensors)
+- `conversion/extract_mtp_drafter.py`
+- `conversion/mtp_drafter_model.py`
+- `conversion/build_mtp_drafter.py`
 
 **Prior docs:**
 - `docs/LITERT_CONTAINER_ANALYSIS.md` — Section-by-section breakdown of the `.litertlm` file.
 - `docs/LITERT_RUNTIME_ANALYSIS.md` — Full runtime analysis (KV cache, verify pass, rejection sampling).
 - `docs/MTP_PATH_A_FINDINGS.md` — Our failed extraction integration (0 % acceptance, target-distribution mismatch).
 - `docs/MTP_PATH_C_FINDINGS.md` — Our failed self-train (17 % live acceptance, verify-drift bottleneck).
-- `docs/PRIORITY_ROADMAP.md` item 11c — verify_qK ↔ decode_q1 alignment (load-bearing gate).
 
 **Web sources cited:**
 - https://github.com/google-ai-edge/LiteRT-LM — runtime repo, 13 MTP-related files, 0 training files.
@@ -287,7 +280,7 @@ LiteRT's drafter uses **JAX/TF-style paths** (from `jax2tf_arg_N/ReadVariableOp`
 
 ## 11. What this investigation dissolved vs. confirmed
 
-**Dissolved (was uncertain before this session):**
+**Dissolved (was uncertain before this investigation):**
 - "Maybe Google uses multi-head MTP like DeepSeek-V3 / Meta 2024 paper" → **No.** Single 4-layer transformer reading shared KV.
 - "Maybe the training recipe is buried in ai-edge-torch" → **No.** Zero references in that repo.
 - "Maybe the HF model card or Gemma 4 blog lists acceptance numbers" → **No.** Silent on MTP.

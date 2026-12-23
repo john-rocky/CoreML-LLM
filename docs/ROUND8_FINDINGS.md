@@ -1,14 +1,14 @@
-# Round 8 Findings — Decode-side leads (drafter excluded)
+# Decode-side leads (drafter excluded)
 
 **Date:** 2026-04-26
-**Scope:** Web research pass with 4 parallel agents covering
+**Scope:** Web research pass covering
 (1) 2025-2026 decode speedup techniques, (2) iOS 26 / coremltools 9 /
 WWDC25, (3) Gemma 4 / 3n specific optimizations, (4) ANE
 reverse-eng / driver tricks. Drafter / speculative decoding paths
-excluded by scope choice.
+are not covered.
 
 All findings cross-checked against `REJECTED_APPROACHES.md`,
-`SURVIVING_HYPOTHESES.md`, `PRIORITY_ROADMAP.md`, `ROUND7_FINDINGS.md`,
+`SURVIVING_HYPOTHESES.md`, `ROUND7_FINDINGS.md`,
 `STAGE1_W4A8_FINAL.md`, `LITERT_LM_TECHNIQUE_TRIAGE.md`,
 `COREMLTOOLS_AND_IOS18.md`, `SPEED_8K.md`, `UNEXPLORED_SOURCES.md`.
 
@@ -18,24 +18,23 @@ All findings cross-checked against `REJECTED_APPROACHES.md`,
 
 Two genuinely new alive candidates not in any prior doc, plus one
 already-documented POC re-confirmed. Three published-but-dead candidates
-recorded so they aren't re-discovered. One strategic-pivot lead
-re-confirms the existing roadmap.
+recorded so they aren't re-discovered.
 
 | # | Candidate | Effort | Effect (decode) | Risk | Status |
 |---|---|---|---:|---|---|
-| 1 | ~~Joint compression: INT8 LUT entries~~ | ~~1-3 days~~ | ~~+1-2 tok/s~~ | ~~low~~ | **DEAD 2026-04-26** — Mac probe `SESSION_2026_04_26_ROUND8_INT8_LUT_PROBE.md` shows ANE -6.2pt, latency +3.4 %, cos 0.83 (FAIL), size unchanged |
+| 1 | ~~Joint compression: INT8 LUT entries~~ | ~~1-3 days~~ | ~~+1-2 tok/s~~ | ~~low~~ | **DEAD 2026-04-26**: Mac probe shows ANE -6.2pt, latency +3.4 %, cos 0.83 (FAIL), size unchanged |
 | 2 | PALU low-rank K/V projection | 4-6 days | +5-8 tok/s | low ANE compat | NEW — headline lead |
 | 3 | Joint sparse + palettized POC | 2-3 days | binary, 0 or significant | medium | ALIVE in `COREMLTOOLS_AND_IOS18.md` §7.4 |
 
 All three are independent, single-function (no multifunction PTQ
 constraint per `COREMLTOOLS_AND_IOS18.md` §6.1), and can run in
-parallel. **PALU is the highest-effect new lead from this round.**
+parallel. **PALU is the highest-effect new lead here.**
 
 ---
 
 ## 1. Joint compression: INT8 LUT entries — **DEAD (2026-04-26)**
 
-> Mac probe `docs/SESSION_2026_04_26_ROUND8_INT8_LUT_PROBE.md` disproves
+> A Mac probe disproves
 > drop-in viability. Build path works (cml9 accepts the API), but on
 > Gemma 4 E2B chunk_1: 73 INT8-dequant ops fall off ANE (CPU/GPU),
 > bundle size unchanged (W4 indices dominate), Mac latency +3.4 %, cos
@@ -79,7 +78,7 @@ parallel. **PALU is the highest-effect new lead from this round.**
   Repo: https://github.com/shadowpa0327/Palu
   Authors: Chi-Chih Chang, Wei-Cheng Lin, Chien-Yu Lin, ...,
   Mohamed S. Abdelfattah (Cornell), Kai-Chiang Wu — paper confirmed
-  via WebFetch 2026-04-26.
+  2026-04-26.
 - **Mechanism:** Decompose K/V projection linear layers into low-rank
   matrices. Cache the compressed intermediate state instead of full
   K/V. Reconstruct full K/V on the fly inside the attention block.
@@ -127,8 +126,8 @@ parallel. **PALU is the highest-effect new lead from this round.**
   `constexpr_lut_to_sparse + constexpr_sparse_to_dense`. Apple docs
   claim "additional latency and memory savings, over and above those
   achieved by applying those techniques individually."
-- **Why this round re-confirms it:** The Round 1 Apple-blessed feature
-  has not been benchmarked on this stack. Round 8 web search surfaced no
+- **Why it stays alive:** This Apple-blessed feature
+  has not been benchmarked on this stack. The web search surfaced no
   contradicting evidence; Apple still documents the path on cml9.
 - **ANE compatibility risk:** Medium. Sparse-tensor support on ANE is
   limited — historical project measurement (`docs/QUANTIZATION_SURVEY.md`
@@ -150,20 +149,18 @@ parallel. **PALU is the highest-effect new lead from this round.**
 
 ---
 
-## Re-confirmed dead by this round
+## Re-confirmed dead
 
 | Candidate | Why dead | Source |
 |---|---|---|
-| TurboQuant 3-bit KV (Walsh-Hadamard) | ANE forces FP16 decomp regardless of stored precision; Hadamard has no native ANE op (matmul replacement = 0 efficiency) | `SPEED_8K.md:34`, `UNEXPLORED_SOURCES.md:183`, `PRIORITY_ROADMAP.md:269` |
+| TurboQuant 3-bit KV (Walsh-Hadamard) | ANE forces FP16 decomp regardless of stored precision; Hadamard has no native ANE op (matmul replacement = 0 efficiency) | `SPEED_8K.md:34`, `UNEXPLORED_SOURCES.md:183` |
 | Spark Transformer GeGLU statistical top-k (NeurIPS 2025, arXiv 2506.06644) | Production version of Gemma 3n's training-time activation sparsity, but Gemma 4 E2B confirmed to NOT inherit `activation_sparsity_pattern` per HF config inspection. Static-mask offline variant = ROUND7 R7-2 R-Sparse / R7-4 SCAP territory, already evaluated | `ROUND7_FINDINGS.md:102-130`, `ROUND7_FINDINGS.md:200-218` |
 | AFM-style cross-block KV sharing (5:3 / 62.5-37.5 split) | Gemma 4 E2B already shares L15-L34 (20/35 layers, 57 % shared) — more aggressive than AFM's 37.5 %. No headroom from this lever without retraining a different KV-share topology | `CPU_BOTTLENECK_INVESTIGATION.md:150` ("Apple FM-style architectural KV-share split — already in Gemma 4") |
-| Cross-Layer Attention (CLA, NAACL 2025), Tensor Product Attention (TPA, NeurIPS 2025) | Both require fine-tuning (~1B+ tokens). Same effort tier as W2-QAT, listed as alternatives but bundled with W2-QAT campaign rather than separate workstreams | (Round 8 agent reports — not landed as separate items) |
+| Cross-Layer Attention (CLA, NAACL 2025), Tensor Product Attention (TPA, NeurIPS 2025) | Both require fine-tuning (~1B+ tokens). Same effort tier as W2-QAT | - |
 
 ---
 
-## Strategic-pivot — re-confirms existing roadmap
-
-**A19 Pro GPU Neural Accelerators (3.1× transformer)**
+## A19 Pro GPU Neural Accelerators (3.1× transformer)
 
 - Apple M5 LLM paper:
   https://machinelearning.apple.com/research/exploring-llms-mlx-m5
@@ -171,38 +168,30 @@ parallel. **PALU is the highest-effect new lead from this round.**
   https://www.argmaxinc.com/blog/iphone-17-on-device-inference-benchmarks
 - New A19 Pro GPU has matmul "Neural Accelerator" tensor units; reported
   +19-27 % gen-token speedup with MLX/Metal, 4× TTFT vs M4.
-- **GPU prefill (item 27 in `PRIORITY_ROADMAP.md`)** — already current
-  focus per `HANDOFF.md`. Round 8 evidence strengthens the case.
-- **GPU decode** — explicitly out of scope per
-  `MOBILE_2K_COMPETITIVE_PLAN.md` ANE-native ~1 W value prop. Round 8
-  does not change this; pivot is a product decision, not a research
-  decision.
-- **No new action.** This round confirms the existing item 27 prioritisation.
+- **GPU prefill:** this evidence strengthens the case for it.
+- **GPU decode** is outside the scope here: it does not fit the
+  ANE-native ~1 W goal.
 
 ---
 
-## Recommended ordering (post-2026-04-26 update)
+## Open candidates and first checks
 
 #1 INT8 LUT is dead per Mac probe. Two candidates remain:
 
-| Track | Branch | Candidate | First go/no-go gate |
-|---|---|---|---|
-| ~~A~~ | ~~`feat/joint-int8-lut`~~ | ~~#1 INT8 LUT entries~~ | **CLOSED 2026-04-26 — ANE rejects INT8 LUT dequant; latency regression. See SESSION_2026_04_26_ROUND8_INT8_LUT_PROBE.md.** |
-| B | `feat/joint-sparse-palettized` | #3 Joint sparse + palettized | Mac chunk_1 build with N:M (2:4) sparse + W4 LUT; ANE placement audit; if `non-ANE op(s) > 5 %` → fall back; cos sim vs W4 LUT |
-| C | `feat/palu-low-rank-kv` | #2 PALU | PyTorch reference run (Mac, no ANE) of PALU on Gemma 4 E2B HF model; verify accuracy holds at rank-r per paper; only then proceed to MIL graph rewrite |
+| Candidate | First go/no-go gate |
+|---|---|
+| ~~#1 INT8 LUT entries~~ | **CLOSED 2026-04-26: ANE rejects INT8 LUT dequant; latency regression.** |
+| #3 Joint sparse + palettized | Mac chunk_1 build with N:M (2:4) sparse + W4 LUT; ANE placement audit; if `non-ANE op(s) > 5 %` → fall back; cos sim vs W4 LUT |
+| #2 PALU | PyTorch reference run (Mac, no ANE) of PALU on Gemma 4 E2B HF model; verify accuracy holds at rank-r per paper; only then proceed to MIL graph rewrite |
 
-Branch protocol per `docs/ROADMAP_2026_04_26.md` §1: rebase onto
-current main; PR-or-fast-forward merge.
-
-**Mac probe convention for sibling candidates:** the probe pattern in
-`docs/SESSION_2026_04_26_ROUND8_INT8_LUT_PROBE.md` (build + ANE audit
-+ Mac latency + cos sim) takes ~12 min on M3 16 GB, ~5 min on Mac
+**Mac probe pattern:** build + ANE audit
++ Mac latency + cos sim takes ~12 min on M3 16 GB, ~5 min on Mac
 Studio. Run it before any iPhone deploy to catch ANE-fallback failure
 modes early.
 
 ---
 
-## Sources (Round 8 web research)
+## Sources
 
 - PALU paper (verified via arXiv): https://arxiv.org/abs/2407.21118
 - PALU repo: https://github.com/shadowpa0327/Palu
@@ -215,12 +204,3 @@ modes early.
 - Argmax iPhone 17 benchmarks: https://www.argmaxinc.com/blog/iphone-17-on-device-inference-benchmarks
 - Cross-Layer Attention (NAACL 2025): https://arxiv.org/abs/2410.14442
 - Tensor Product Attention (NeurIPS 2025): https://arxiv.org/abs/2501.06425
-
-## How this round was conducted
-
-Four parallel agents, each given a different angle and
-the full dead-list from existing docs. Outputs cross-checked against
-this repo's docs to filter known-dead, known-done, known-in-flight.
-Each surviving candidate independently URL-verified to avoid the
-hallucinated-arxiv-ID failure mode flagged in
-`REJECTED_APPROACHES.md` Round 7 (FlashHead, Garbage Attention).

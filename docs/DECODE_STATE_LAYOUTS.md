@@ -39,8 +39,8 @@ for 1–2B class models on ANE.
 **Corollary**: for any new model, **start with ctx=1024** and measure before
 pushing higher. If you need larger effective context, switch to SWA — see §3.
 
-Qwen3.5-2B handoff (`docs/QWEN35_2B_CHUNKED_HANDOFF.md` §2) made the same
-observation for the 2B class; Bonsai-1.7B confirms it for the 1.7B class.
+The same observation was made for the 2B class (Qwen3.5-2B); Bonsai-1.7B
+confirms it for the 1.7B class.
 
 ## 2. Monolithic bundles > ~1.4 GB silently fall back to GPU
 
@@ -51,8 +51,7 @@ ANE placement — Core ML routes to GPU without error because
 
 **Rule of thumb**: if `du -sh model.mlpackage` > ~1.0–1.4 GB,
 you will hit silent GPU fallback on iPhone ANE and likely jetsam-kill on
-load. Split into chunks. See `docs/QWEN35_2B_CHUNKED_HANDOFF.md` §3 for the
-chunking pattern.
+load. Split into chunks.
 
 ## 3. Mask-based circular rotating buffer vs shift-based `cat`
 
@@ -192,8 +191,7 @@ noise.
 
 - [ ] Reference HF arch. If it has `tie_word_embeddings=True` and you plan
       to use `ct.StateType`, **default to mask-based rotating, not shift**.
-- [ ] Measure monolithic INT4 bundle size. If > ~1.4 GB, chunk (see
-      `docs/QWEN35_2B_CHUNKED_HANDOFF.md` §3).
+- [ ] Measure monolithic INT4 bundle size. If > ~1.4 GB, chunk.
 - [ ] Start with `context_length=1024`. Decide on larger ctx only after
       measuring per-step latency at 1024.
 - [ ] For ctx > 1024: use SWA (mask-based rotating) with W=1024 by default.
@@ -243,7 +241,6 @@ Investigation details: [`TERNARY_BONSAI.md`](TERNARY_BONSAI.md).
 ## 9. Related docs
 
 - `docs/TERNARY_BONSAI.md` — the Bonsai-specific landing page.
-- `docs/QWEN35_2B_CHUNKED_HANDOFF.md` — original chunking + jetsam findings.
 - `docs/ANE_OPTIMIZATION_SURVEY.md` — broader ANE tricks (prefill bypass,
   ping-pong buffers, etc.).
 - `docs/ADDING_MODELS.md` — the end-to-end "I want to add a new model"

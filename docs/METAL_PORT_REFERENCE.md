@@ -1,14 +1,13 @@
 # Metal Port Reference — llama.cpp + MLX source-verified blueprint
 
 **Date:** 2026-04-22
-**Context:** Metal-LLM Phase 3 is
-the critical path to beating LiteRT-LM 56 tok/s. This doc inventories what
+**Context:** This doc inventories what
 llama.cpp and MLX already provide at source level, so we can make port
 decisions against real code, not README summaries.
 
 **Sources:**
-- llama.cpp: `/Users/USER/Downloads/workspace/repo-review/llama.cpp`
-- MLX: `/Users/USER/Downloads/workspace/CoreML-LLM/mlx`
+- llama.cpp: `<work>/llama.cpp`
+- MLX: `<work>/mlx`
 
 ---
 
@@ -180,7 +179,7 @@ we've validated. Open question — should be a separate investigation.
 
 ## 8. MLX — complementary reference
 
-**Path:** `/Users/USER/Downloads/workspace/CoreML-LLM/mlx`
+**Path:** `<work>/mlx`
 
 **What MLX offers:**
 - STEEL attention kernels (`mlx/backend/metal/kernels/steel/attn/kernels/steel_attention_nax.h:74-150`) — templated simdgroup tiling, GQA support, causal mask.
@@ -219,7 +218,7 @@ The observed gap may still be real, but the *cause* is not what the article clai
 
 ---
 
-## 10. Recommended execution order for Metal Phase 3
+## 10. Recommended execution order for the Metal port
 
 1. **Stand up minimal Metal decoder kernel set** using llama.cpp as copy-source:
    - RMSNorm, RoPE, matmul (W4A8 or Q4_K shim).

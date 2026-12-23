@@ -108,10 +108,10 @@ See `docs/SPEED_8K.md` for the overall speed roadmap and tier assignments.
 
 ### EAGLE-3  —  In training
 
-- Files: `conversion/collect_eagle_hidden_states.py`, `conversion/download_eagle_corpus.py`, `conversion/train_eagle_draft.ipynb`, `conversion/train_eagle3_draft.ipynb` (notebooks are untracked while actively iterated)
+- Files: `conversion/collect_eagle_hidden_states.py`, `conversion/download_eagle_corpus.py`
 - Idea: train a small decoder-layer draft model on Gemma 4 E2B hidden states; verify in-graph against the target.
 - Training corpus: WikiText + C4 + Alpaca + Dolly + CodeAlpaca + UltraChat, formatted with Gemma 4's chat template. ~50 k samples.
-- Current acceptance metric (acc0) tracked in notebook; see `docs/SPEED_8K.md §3 P1` for the latest snapshot (dated, not live).
+- A dated snapshot of the acceptance metric (acc0) is in `docs/SPEED_8K.md §3`.
 - Integration path: once trained, draft model → `build_speculative.py` → paired with verify chunks.
 
 ### Medusa (3 heads)  —  Shelved
@@ -123,7 +123,7 @@ See `docs/SPEED_8K.md` for the overall speed roadmap and tier assignments.
 ### MLState stateful KV cache  —  Rejected (2026-04-13)
 
 - Files: `conversion/models/gemma4_stateful_chunks.py`, `conversion/build_stateful.py`
-- Idea: use `coremltools.StateType` (iOS 18+) to declare KV cache as internal model state, eliminating per-dispatch IOSurface round-trip. Per FUNDAMENTAL_UNTRIED.md §2 / PRIORITY_ROADMAP.md Phase 1 item 2. Expected ×1.3–2.0 if dispatch overhead is the bottleneck.
+- Idea: use `coremltools.StateType` (iOS 18+) to declare KV cache as internal model state, eliminating per-dispatch IOSurface round-trip. Per FUNDAMENTAL_UNTRIED.md §2. Expected ×1.3–2.0 if dispatch overhead is the bottleneck.
 - Implementation: StatefulChunk2 (L8-14) with `kv_sliding` (10,1,512,512) and `kv_full` (4,1,8192,512) as `ct.StateType`. CoreML conversion succeeds, INT4 palettized, 134 MB.
 - **Result**: `error code: -14` ("Failed to build the model execution plan") on both Mac ANE and iPhone 17 Pro ANE. The `coreml_update_state` op does not generate a valid ANE execution plan.
 - **Root cause**: MLState is GPU-only on current hardware/OS. HuggingFace's WWDC24 Mistral CoreML reference explicitly states stateful KV is "excellent for GPUs on Mac computers" and ANE requires "additional adaptations." Apple's own on-device Llama 3.1 and smpanaro/coreml-llm-cli both use stateless explicit-I/O KV, not MLState. The `coreml_update_state` MIL op is not supported by the ANE compiler as of iOS 26 / coremltools 9.0.
@@ -131,7 +131,7 @@ See `docs/SPEED_8K.md` for the overall speed roadmap and tier assignments.
 
 ### MLState + KV heads padded to 32  —  Rejected (2026-04-15)
 
-- Files: `conversion/models/gemma4_stateful_padded.py`, `conversion/build_stateful_padded.py` (on branch `worktree-agent-ad21e314`, not in main). Findings in `docs/SPLIT_ROTATE_FINDINGS.md` and `docs/SPLIT_ROTATE_BENCH.md`.
+- Files: `conversion/models/gemma4_stateful_padded.py`, `conversion/build_stateful_padded.py` (not in main).
 - Idea: hypothesis that error -14 was caused by the non-mod-32 `num_kv_heads=1` dim being rejected by ANE's 32-wide tile scheduler. Probe: pad KV heads 1→32 in both stateless (`PaddedKVChunk2`) and stateful (`StatefulPaddedChunk2`) variants.
 - Part 1 result: PyTorch parity between `StatelessChunk2` and `PaddedKVChunk2` is bit-exact on all finite outputs; padded heads stay zero as expected.
 - Part 2 result: `build_stateful_padded.py --ctx 512 --nbits 0 --smoke-test` → conversion emits the **same** `error code: -14` warning at save time; Mac CPU_ONLY predict returns finite outputs in 49 ms (graph is runtime-valid on CPU). Device retry would reproduce -14 on ANE.
@@ -139,7 +139,7 @@ See `docs/SPEED_8K.md` for the overall speed roadmap and tier assignments.
 
 ### SuffixDecoding (CPU-only draft)  —  Measured, demoted to auxiliary (2026-04-13)
 
-- Files: `Sources/CoreMLLLM/SuffixTree.swift`, `Sources/CoreMLLLM/SuffixDecoding.swift` (on branch `claude/suffix-decoding-impl`, not merged to main)
+- Files: `Sources/CoreMLLLM/SuffixTree.swift`, `Sources/CoreMLLLM/SuffixDecoding.swift` (not merged to main)
 - Idea: build suffix tree from all prior model outputs, draft K tokens via CPU trie lookup (~20µs), verify with Q=K ANE verifier. Paper reports 1.9-5.3× on chat/agentic workloads (NeurIPS 2025 Spotlight, arXiv 2411.04975).
 - **T=1 instrumentation results on iPhone 17 Pro (4 multi-turn generations)**:
   - hit rate: 2% → 29% → 48% (climbs as tree grows, as expected)
@@ -155,15 +155,14 @@ See `docs/SPEED_8K.md` for the overall speed roadmap and tier assignments.
 
 ### DuoAttention (retrieval vs streaming heads)  —  Planned
 
-- See `docs/SPEED_8K.md §1 A1 / §3 P3`. Offline head classification + two KV banks per layer. High ROI, training-free at inference time. Next candidate after EAGLE-3 lands.
+- See `docs/SPEED_8K.md §1 A1 / §3`. Offline head classification + two KV banks per layer. High ROI, training-free at inference time.
 
 ---
 
 ## MLComputePlan silent-fallback audit  —  Measured (2026-04-13)
 
 - File: `Sources/CoreMLLLM/ComputePlanAudit.swift`
-- Idea: use `MLComputePlan.deviceUsage(for:)` (iOS 17+) to walk every MIL op in chunk1-4 and identify any op whose preferred device is not Neural Engine. Per UNEXPLORED_APPROACHES_V2.md §G2 / PRIORITY_ROADMAP.md Phase 0a.
-- **Result on iPhone 17 Pro (8K chunks)**:
+- Idea: use `MLComputePlan.deviceUsage(for:)` (iOS 17+) to walk every MIL op in chunk1-4 and identify any op whose preferred device is not Neural Engine.- **Result on iPhone 17 Pro (8K chunks)**:
   - **chunk1 (L0-7)**: 0 compute ops on CPU/GPU. All matmul/conv/softmax/attention on ANE.
   - **chunk2 (L8-14)**: 0 compute ops on CPU/GPU. Same.
   - **chunk3 (L15-24)**: 0 compute ops on CPU/GPU. 1 `identity` on unknown (no-op).

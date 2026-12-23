@@ -72,9 +72,8 @@ Training frameworks save in different conventions. The three we've seen:
 | `text_only_flat` | `model.embed_tokens.weight` | Hypothetical text-only `Gemma4ForCausalLM` |
 
 If your merged checkpoint is not in `hf_multimodal` layout, rename weights
-before calling `build_gemma4_bundle.py`. A reference remapper lives at
-`finetune/scripts/02b_post_fuse.py` — it detects the scheme, remaps keys,
-and backfills non-text weights (vision/audio towers) from the original HF
+before calling `build_gemma4_bundle.py`: detect the scheme, remap the keys,
+and backfill non-text weights (vision/audio towers) from the original HF
 repo so the output directory mirrors the full multimodal checkpoint.
 
 ## Why backfill vision/audio weights?
@@ -107,11 +106,8 @@ mlx_lm.fuse \
     --adapter-path ./runs/my_lora \
     --save-path ./merged/my_model-raw
 
-# Normalize naming + backfill non-text weights:
-python /path/to/finetune/scripts/02b_post_fuse.py \
-    --merged ./merged/my_model-raw \
-    --output ./merged/my_model \
-    --base-repo google/gemma-4-E2B-it
+# Normalize naming + backfill non-text weights (see "Weight naming schemes"):
+# input ./merged/my_model-raw, output ./merged/my_model
 
 # Build bundle (fix for #123 must be present):
 python conversion/build_gemma4_bundle.py \
@@ -165,7 +161,7 @@ the bundle root are what the runtime loads).
 | Symptom | Cause | Fix |
 |---------|-------|-----|
 | On-device output is fluent but ignores your FT content | `--hf-dir` not honored by chunk builder | Make sure you're on PR #123 or later |
-| `KeyError: model.language_model.X` during bundle build | Merged checkpoint uses non-HF naming | Run the remapper (`02b_post_fuse.py`) |
+| `KeyError: model.language_model.X` during bundle build | Merged checkpoint uses non-HF naming | Remap the keys to the `hf_multimodal` layout |
 | Picker doesn't show your sideloaded model | Folder name mismatch, or `downloadURL` is non-empty | Match `folderName` exactly; `downloadURL: ""` |
 | ANE compile failure on device | Chunks stuck in CPU/GPU cache from prior variant | Delete `Documents/Models/.../chunks/` (not needed at runtime); force re-compile by removing the folder and re-sideloading |
 | `aten::Int` in trace during conversion | Your LoRA rank / fusion introduced shape-dependent ops | See `docs/ADDING_MODELS.md` → "Common fixes for aten::Int" |
@@ -174,6 +170,3 @@ the bundle root are what the runtime loads).
 
 - `conversion/build_gemma4_bundle.py` — orchestrator
 - `conversion/build_verify_chunks.py` — chunk builder (subprocess)
-- `finetune/` (sibling repo) — reference LoRA pipeline with safe defaults
-  (prompt caching for data synth, `--hf-dir`-aware scripts, checkpoint swap
-  for overfit avoidance)

@@ -1,6 +1,6 @@
 # 8K Context Speed — Exhaustive Research & Roadmap (v3)
 
-**Status:** ctx=2048 ships at 31 tok/s · ctx=8192 = **14.9 tok/s on iPhone 17 Pro** (PR #7 per-chunk diag, 2026-04-13) · **chunk2 (7 full-attn layers) isolated as the 8K bottleneck at 20.7 ms / 2.96 ms-per-layer, 2× slower than sibling chunks (§0b)** · WFA rejected on quality · W8A8 rejected (ANE compile fails on iPhone) · **W2A16/W3A16 post-training rejected (gibberish; QAT required)** · EAGLE-3 benched on-device, not faster than baseline (distribution mismatch + commit re-runs decode; see `docs/EAGLE3_INTEGRATION_STATE.md`).
+**Status:** ctx=2048 ships at 31 tok/s · ctx=8192 = **14.9 tok/s on iPhone 17 Pro** (PR #7 per-chunk diag, 2026-04-13) · **chunk2 (7 full-attn layers) isolated as the 8K bottleneck at 20.7 ms / 2.96 ms-per-layer, 2× slower than sibling chunks (§0b)** · WFA rejected on quality · W8A8 rejected (ANE compile fails on iPhone) · **W2A16/W3A16 post-training rejected (gibberish; QAT required)** · EAGLE-3 benched on-device, not faster than baseline (distribution mismatch + commit re-runs decode).
 **Goal:** 8K @ 50+ tok/s *without quality loss*, with a documented path to 80+.
 **Updated:** 2026-04-13. W2A16/W3A16 post-training palettization measured — complete quality collapse without QAT. See `docs/EXPERIMENTS.md`.
 
@@ -13,7 +13,6 @@ This is a core objective, not just a means. All technique selection is filtered 
 - **Coexistence**: GPU stays free — users can run LLM alongside games, video editors, photo processing.
 - **Energy**: ~0.07 J/tok (ANE) vs ~0.67 J/tok (GPU) — 10× more efficient.
 - **App Store**: ANE is Apple's sanctioned path, zero App Store risk.
-- **Moat**: we are the only ANE-native LLM library targeting iPhone with latest models. Losing ANE = commoditized to the MLX ecosystem.
 
 Therefore this document rejects any proposal whose decode path requires CPU/GPU fallback, even if "faster in isolation."
 
@@ -63,9 +62,9 @@ Steady-state (iter 3+) from `[Profile]` instrumentation in `ChunkedEngine.swift`
 
 Even quartering chunk2 only gets ~19 tok/s. To reach the §2 target of 34 tok/s, chunk2 alone isn't enough — either chunk2 must drop near-zero AND the other chunks shrink (EAGLE-3 batches multiple steps per chunk call), OR a speculative / multi-step gain multiplies on top.
 
-**Next action.** Target chunk2 with a full-attention-layer-specific bandwidth reduction. Three viable approaches, ordered by ROI × implementation cost:
+**Possible fixes.** Target chunk2 with a full-attention-layer-specific bandwidth reduction. Three viable approaches, ordered by ROI × implementation cost:
 
-1. **DuoAttention on the 7 full-attn layers only** (Tier A, training-free after offline head classification). Gemma 4 E2B has `num_heads=8` per full-attn layer → classify which heads need full KV vs streaming-window. If ~50% fall to streaming, chunk2 KV halves → ~10 ms → ~18 tok/s. Code in `docs/SPEED_8K.md §1 A1` + Phase 3 of `docs/EAGLE3_INTEGRATION_STATE.md` has the pipeline sketch. Start at `conversion/identify_retrieval_heads.py` (already scaffolded) and `conversion/models/gemma4_swa_chunks.py` (per-head KV budget wiring).
+1. **DuoAttention on the 7 full-attn layers only** (Tier A, training-free after offline head classification). Gemma 4 E2B has `num_heads=8` per full-attn layer → classify which heads need full KV vs streaming-window. If ~50% fall to streaming, chunk2 KV halves → ~10 ms → ~18 tok/s. See §1 A1. The entry points are `conversion/identify_retrieval_heads.py` (already scaffolded) and `conversion/models/gemma4_swa_chunks.py` (per-head KV budget wiring).
 2. **Block-static TriForce / Quest retrieval on the 7 full-attn layers** (§1 A3/A4). Higher ceiling (~¼ KV read) but needs the block-static top-k redesign to stay ANE. Not started.
 3. **WFA (windowed full attention) on the 7 full-attn layers** (shelved in `docs/EXPERIMENTS.md` for quality regression) — the bandwidth win is proven (chunk2 collapses to SWA-class ~1.5 ms/layer ≈ 10 ms), but quality past the window is unrecoverable without DuoAttention-style per-head classification. Only viable combined with #1.
 
@@ -203,33 +202,33 @@ For perspective:
 
 ---
 
-## 3. Execution order (updated)
+## 3. Work by topic
 
-### Parallel track P1 — EAGLE-3 (already running)
-On Colab, 2 epochs × 30k corpus, acc0 tracking 52% @ 7%. Finish, deploy, measure on iPhone. **Deliverable**: ctx=2048 at 55-70 tok/s, ctx=8192 at ~30 tok/s.
+### EAGLE-3
+On Colab, 2 epochs × 30k corpus, acc0 tracking 52% @ 7%. Expected: ctx=2048 at 55-70 tok/s, ctx=8192 at ~30 tok/s.
 
-> **Status snapshot 2026-04-12**: the `acc0 52% @ 7%` figure is from the most recent `train_eagle_draft.ipynb` / `train_eagle3_draft.ipynb` run (both untracked — the notebooks are still iterated in Colab). Before quoting this number elsewhere, open the latest notebook output cell and verify it still holds. The data-prep and hidden-state collection pipeline is tracked: `conversion/download_eagle_corpus.py` + `conversion/collect_eagle_hidden_states.py`. CoreML export of the draft model goes through `conversion/build_speculative.py` (modified, not yet merged). See `docs/EXPERIMENTS.md` for the abandoned Medusa comparison that motivated choosing EAGLE-3.
+> **Snapshot 2026-04-12**: the `acc0 52% @ 7%` figure is from a training run of that date. The data-prep and hidden-state collection pipeline is `conversion/download_eagle_corpus.py` + `conversion/collect_eagle_hidden_states.py`. CoreML export of the draft model goes through `conversion/build_speculative.py`. See `docs/EXPERIMENTS.md` for the abandoned Medusa comparison that motivated choosing EAGLE-3.
 
-### Parallel track P2 — ANE bandwidth reduction (training-free, fastest ROI)
+### ANE bandwidth reduction (training-free, fastest ROI)
 1. ~~**Pre-allocate masks/umask/RoPE**~~ — landed (PR #6) but measured no-op (§0b). Mask-fill was already sub-ms. Kept for cleanup.
 2. **KV-share Q-batching** for L19/24/29/34 in `gemma4_swa_chunks.py:140` (~40 LoC). Still applicable; targets chunk3/4 shared-KV reads.
 3. ~~**INT8 KV cache**~~ — rejected: coremltools dequantizes to FP16 before ANE compute (§1b). No bandwidth win on ANE.
-4. **chunk2 bandwidth reduction (NEW priority)** — the measured 8K bottleneck (§0b: 20.7 ms, 2.96 ms/layer). See §0b "Next action" for the three candidates (DuoAttention heads / block-static TriForce / WFA+DuoAttention combo). Target: chunk2 → ≤10 ms.
+4. **chunk2 bandwidth reduction** — the measured 8K bottleneck (§0b: 20.7 ms, 2.96 ms/layer). See §0b "Possible fixes" for the three candidates (DuoAttention heads / block-static TriForce / WFA+DuoAttention combo). Target: chunk2 → ≤10 ms.
 
-### Parallel track P3 — DuoAttention head identification
+### DuoAttention head identification
 1. Port DuoAttention training script to Gemma 4 E2B (setup: BookSum data, ~4-8h on A100).
 2. Produce head classification (~50% retrieval, ~50% streaming).
 3. Modify `gemma4_swa_chunks.py` to use streaming-window KV for streaming heads while keeping full KV on retrieval heads. Per-layer per-head budget known at build time → ANE-compilable.
 
-### Parallel track P4 — W8A8 calibration pipeline
+### W8A8 calibration pipeline
 1. Real prefill+decode traces on 128-512 Gemma-chat-formatted prompts, seq=2048.
 2. `coremltools.experimental.linear_quantize_activations` → then `linear_quantize_weights` (INT4 palettized) → final W4A8 mlpackage.
 3. Validate on Mac Studio before iPhone bring-up.
 
-### Sequential track S1 — after P3 lands: TriForce or advanced sparse
+### After DuoAttention: TriForce or advanced sparse
 Once DuoAttention is in, consider TriForce as a natural extension (it uses the same head-wise KV idea at the sequence dimension). Hierarchical mode with EAGLE-3 is the upper bound.
 
-### Track T1 — Apple-blessed path (lower priority unless the 3B model becomes the product)
+### Apple-blessed path (lower priority)
 Foundation Models framework (iOS 26) ships Apple's 3.18B + ReDrafter. For Gemma 4 E2B specifically, we can't piggyback — but for *UX wins* we can use persistent KV / prefix caching patterns regardless of model.
 
 ---
@@ -268,7 +267,7 @@ Foundation Models framework (iOS 26) ships Apple's 3.18B + ReDrafter. For Gemma 
 - [MorphKV (2025)](https://arxiv.org/html/2603.20397)
 
 **Speculative decoding**
-- [EAGLE-3 (NeurIPS 2025)](https://arxiv.org/abs/2503.01840) · [repo](https://github.com/SafeAILab/EAGLE) — our current training
+- [EAGLE-3 (NeurIPS 2025)](https://arxiv.org/abs/2503.01840) · [repo](https://github.com/SafeAILab/EAGLE)
 - [TriForce (MLSys 2025)](https://arxiv.org/abs/2404.11912) · [project](https://infini-ai-lab.github.io/TriForce/)
 - [QuantSpec (ICML 2025, Apple)](https://arxiv.org/abs/2502.10424) — 4-bit KV + self-spec, 90% accept
 - [SpecPV (Dec 2025)](https://arxiv.org/html/2512.02337v1)

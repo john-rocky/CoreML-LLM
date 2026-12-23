@@ -6,9 +6,8 @@
 **Verdict:** **CLOSED — A8 quantization on Gemma 4 attention is
 structurally beyond cml9 PTQ. W4A16 stateful is the operating point.**
 
-This is the canonical single-page reference. Three chronological HOLD
-docs (`SESSION_2026_04_26_W4A8_HOLD{_v2,_v3}.md`) capture the iteration
-trail; this doc consolidates the conclusions.
+This is the canonical single-page reference. It consolidates the
+conclusions.
 
 ---
 
@@ -108,7 +107,6 @@ fire reliably on iPhone ANE. cml9 PTQ + Gemma 4 attention can't
 produce a ship-quality A8 model. The two remaining levers are:
 - **QAT** (joint-training of weight + activation quantizers) —
   research-grade, A100-required, ~3-5 days plus iPhone validation.
-  *Not on v1.7.0 critical path.*
 - **Selective A8** (skip residual / RMSNorm-out / KV-state-feeding
   ops via `op_name_configs`) — partial perf gain at best, since the
   unsafe ops are the dominant intermediate-tensor sites. Estimated
@@ -117,7 +115,7 @@ produce a ship-quality A8 model. The two remaining levers are:
 
 ---
 
-## Why we report this (operations note)
+## Why we report this
 
 The cml9 PR #2577 release notes claim "INT8 activation quantization
 for `linear` op" — true for the API, misleading for the use-case.
@@ -175,22 +173,13 @@ Three cml9 monkey-patches (idempotent, applied only when
 - `conversion/probe_chunk1_w4a8.py` — Mac CPU+NE 20-iter median
   latency probe.
 
-### Documentation
-
-- `docs/SESSION_2026_04_26_W4A8_HOLD.md` (v1, synthetic calibration)
-- `docs/SESSION_2026_04_26_W4A8_HOLD_v2.md` (real-prompt calibration)
-- `docs/SESSION_2026_04_26_W4A8_HOLD_v3.md` (AWQ + FP16 diagnostic +
-  W8A8 SmoothQuant)
-- `docs/STAGE1_W4A8_FINAL.md` ← this file (canonical summary)
-
-All of the above can be picked up directly when QAT or selective-A8
-work resumes — none of it is W4A8-specific. The calibration data,
+None of the above is W4A8-specific. The calibration data,
 probe scripts, and AWQ smoothing module are reusable for any
 quantization variant.
 
 ---
 
-## Reproduction (for the QAT / selective-A8 successor)
+## Reproduction
 
 ```bash
 # 1. Generate real-prompt calibration data (~1 min)
@@ -220,14 +209,3 @@ python3.12 conversion/probe_w4a8_quality.py \
 # Expected output: hidden_states_out cos sim mean ≈ 0.949 vs FP16.
 # That's the high water mark on this stack until QAT lands.
 ```
-
----
-
-## Stage status row (`docs/ROADMAP_2026_04_26.md` §6)
-
-> | Stage 1 W4A8 | **CLOSED — A8 is the wall, even at W8A8 + SmoothQuant** | `stage1-w4a8` | 2026-04-26 |
-
-Branch left open and pushed; can be merged to main as docs-only
-(no Sources/ changes), or rebased + dropped depending on archive
-preference. The opt-in converter flags don't affect any production
-build path, so merge is safe.

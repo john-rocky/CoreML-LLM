@@ -18,8 +18,7 @@ That conflated two structurally different mechanisms:
    training/recipe reasons (Path A = wrong target distribution; Path
    C = undertrained), not capacity reasons.
 
-The rest of this doc covers (1). For (2) see `docs/MTP_RETRAIN_OPTION.md`
-once it is written, and `docs/HANDOFF.md` MTP entries.
+The rest of this doc covers (1).
 
 ## The two-constraint problem
 
@@ -67,15 +66,15 @@ accurate) does not physically exist for Gemma 4 E2B.
 
 ## Empirical record (settles the question)
 
-| drafter | live acc | result | session |
+| drafter | live acc | result | write-up |
 |---|---|---|---|
-| EAGLE-3 (HF use_cache=False training) | 0% | distribution mismatch | HANDOFF.md |
+| EAGLE-3 (HF use_cache=False training) | 0% | distribution mismatch | - |
 | MTP Path A (LiteRT W4A8 target) | 0% | target distribution mismatch | MTP_PATH_A_FINDINGS.md |
 | MTP Path C (self-trained, K=2) | 17% | capacity-limited | MTP_PATH_C_FINDINGS.md |
-| Cross-vocab Qwen 2.5 0.5B | <1% live (1.8 tok/s) | speed killed it | HANDOFF.md |
+| Cross-vocab Qwen 2.5 0.5B | <1% live (1.8 tok/s) | speed killed it | - |
 | Prompt Lookup n=3 (oracle 2.94, live 1.01) | n/a — drafter is fine, verify contamination kills E[tok/burst] | PHASE_C_TIGHTENING.md |
-| SuffixDecoding T1 | 18% (workload-dependent) | not enough | HANDOFF.md |
-| Union of all drafters | 15-21 tok/s (baseline 32) | net regression | HANDOFF.md |
+| SuffixDecoding T1 | 18% (workload-dependent) | not enough | - |
+| Union of all drafters | 15-21 tok/s (baseline 32) | net regression | - |
 
 Best self-trained number: **17%**. Required: **50%**. Gap is 33 percentage
 points — not a "more data" gap.
@@ -96,10 +95,10 @@ There is **no published spec-decoding success with a separate drafter
 on a 4-7B base model**. This is consistent with the size-mismatch
 analysis above, not an oversight.
 
-## Implications for the roadmap (revised)
+## Implications
 
-- **Do not allocate GPU training time to separate-architecture
-  drafter retraining (EAGLE-3, cross-vocab, etc.).** Capacity ceiling
+- **Retraining a separate-architecture drafter (EAGLE-3, cross-vocab,
+  etc.) is not worth GPU time.** Capacity ceiling
   applies regardless of training scale.
 - **MTP head retraining at Google-scale IS the live decode-speed
   path.** LiteRT-LM proves MTP works on this exact base. Our
@@ -111,13 +110,7 @@ analysis above, not an oversight.
   50-60% live acc, which composes with S0 GPU verify for ~50 tok/s.
 - **S0 GPU verify is conditionally alive again.** It is dead as a
   standalone lever (no working drafter to multiply) but lives as the
-  verify infra for an MTP retrain. Keep Stage 1 (G3 fix) and
-  consider Stages 2/3 *contingent on MTP retrain progress*.
-- **Pivot positioning regardless.** Even with MTP+S0 path live, it
-  is a multi-week + $$ investment with mid-range odds. The
-  "32 tok/s + ~0.5s TTFT + 1W + multimodal" package (A1+A2+B1) is
-  the certain win to ship first. MTP retrain is a parallel research
-  thread, not a blocker for shipping.
+  verify infra for an MTP retrain.
 
 ## Escape clauses (when to revisit)
 

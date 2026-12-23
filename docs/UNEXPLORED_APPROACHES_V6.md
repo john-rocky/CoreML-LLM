@@ -1,7 +1,7 @@
-# Unexplored Approaches — Round 6 (lossless only)
+# Unexplored Approaches (lossless only)
 
 **Date:** 2026-04-14
-**Scope:** techniques missing from rounds V1–V5 and related surveys
+**Scope:** techniques missing from related surveys
 (UNEXPLORED_APPROACHES.md, FUNDAMENTAL_UNTRIED.md, ANE_OPTIMIZATION_SURVEY.md,
 UNEXPLORED_SOURCES.md, LITERT_*_ANALYSIS.md, MTP_PATH_A_FINDINGS.md).
 Filtered to **strict no-quality-loss**: either runtime-only (zero
@@ -34,7 +34,7 @@ the draft/verify loop (runtime hints, palettization) or ARE the loop
 | **V6-7** | HASS drafter (EAGLE train/infer mismatch fix, +10–15% accept) | 1 A6000-day + 2 d | Verify-based | replaces EAGLE |
 | **V6-8** | Harmony-Decoding (HD) — target's own shallow layers as drafter, no training | 6 d | Verify-based | drafter alternative |
 | **V6-9** | Clover-2 — RNN drafter matching EAGLE at 1/3 params | 7 d (incl. train) | Verify-based | replaces EAGLE |
-| **V6-10** | llama.cpp per-head-scaled INT8 KV (the quality-safe version of the naive INT8 we rejected in V3) | 3 d custom CoreML op | Per-head scale preserves precision; still fp16 execution on ANE post-dequant | Phase 4 KV optim |
+| **V6-10** | llama.cpp per-head-scaled INT8 KV (the quality-safe version of the naive INT8 we rejected) | 3 d custom CoreML op | Per-head scale preserves precision; still fp16 execution on ANE post-dequant | KV optim |
 | **V6-11** | Union-of-drafters composition: Prompt Lookup ∪ SuffixDecoding ∪ {HASS or EAGLE-3} gated by max-accept-length, single verify pass when all miss | 6 d after V6-4 + drafter | Each source is verify-gated | requires V6-4, V6-5/7/9 |
 
 ---
@@ -58,7 +58,7 @@ output, ~0.5 ms/step shaved on a hot pipeline.
 ### V6-2. MLComputePlan warm-pool reuse
 
 `MLComputePlan` can be materialized once at load time (similar to how
-0a does the audit) and its underlying compute-plan blob cached for
+the compute-plan audit does) and its underlying compute-plan blob cached for
 every subsequent `prediction(from:)`. The runtime currently rebuilds
 the plan on first prediction after load; pooling skips ~0.8 ms on
 first-call and correspondingly on infrequent "cold" sub-paths.
@@ -131,7 +131,7 @@ or primary on prompt-quoting workloads (summaries, QA, code).
 - Fixes EAGLE's train/inference distribution mismatch — trains the
   drafter on target outputs seen during inference, not on pre-collected
   hidden states. +10–15% accept rate for same drafter size.
-- Directly addresses EAGLE-3 Blocker 1's reframed root cause
+- Directly addresses an EAGLE-3 root cause
   (use_cache=True vs False at training time).
 - Compatible with our existing `verify_chunk{1..4}` infrastructure.
 
@@ -155,7 +155,7 @@ or primary on prompt-quoting workloads (summaries, QA, code).
 
 ### V6-10. Per-head-scaled INT8 KV
 
-V3 rejected naive INT8 KV because ANE dequantizes to fp16 before
+Naive INT8 KV was rejected because ANE dequantizes to fp16 before
 compute — no wall-clock gain. The quality-safe variant, which
 llama.cpp ships as `--cache-type-k q8_0`, stores an INT8 KV with a
 **per-head scale** (rather than one global scale). Memory footprint
@@ -163,7 +163,6 @@ drops 50% at negligible PPL cost. On ANE the compute is still fp16
 post-dequant, so the win is purely KV memory — enabling longer
 context within the same memory budget, not faster decode.
 
-- Slot in Phase 4 (long-context / KV optim), not Phase 0–3.
 - Implementation: Swift-side quant/dequant around the `kFull*` buffers,
   or a custom CoreML op in chunk2.
 
@@ -181,28 +180,6 @@ multiplicative because sources correlate on easy prompts and anti-
 correlate on hard ones. Empirically this caps around +40% on mixed
 workloads (LookaheadDecoding paper table 4 reports similar numbers
 for their tree-union variant).
-
----
-
-## How to integrate with the existing roadmap
-
-Slot the items into `PRIORITY_ROADMAP.md` as follows — lossless-only,
-and only where the existing phase's thesis still applies:
-
-- **Phase 0** (runtime micro-ops): add V6-1, V6-2
-- **Phase 1** (reconversion-based, quality-neutral): add V6-3, V6-6
-- **Phase 2C** (zero-training auxiliaries): add V6-4 wiring, V6-8
-- **Phase 2B** (EAGLE-3 retrain track): add V6-7 (replaces plain EAGLE-3
-  retrain; same effort, better result)
-- **Phase 2 shared**: add V6-5 (GliDe) as a drafter alternative to
-  EAGLE-3 / MTP
-- **Phase 3** (post-drafter stacking): add V6-11 (union composition)
-- **Phase 4** (long-context KV): add V6-10 (per-head INT8 KV)
-
-The roadmap also gains a diagnostic prerequisite: before V6-5 / V6-7 /
-V6-9 is worth committing, confirm the MTP self-trained path (other
-session) or EAGLE-3 retrain lands; otherwise the verify-chunk
-infrastructure may itself need fixing first.
 
 ---
 
@@ -232,7 +209,7 @@ the priority list above but logged here so they're not re-discovered:
 - ReDrafter — in ANE_OPTIMIZATION_SURVEY.md.
 - Ouroboros — single-session variant reduces to SuffixDecoding (already
   in FUNDAMENTAL_UNTRIED.md).
-- EAGLE-3 — already in roadmap Phase 2B.
+- EAGLE-3.
 - Mamba-2, RetNet, Zamba — checked, ANE-incompatible or weaker than
   Gemma.
 - vLLM PagedAttention — ANEMLL covers equivalent territory.

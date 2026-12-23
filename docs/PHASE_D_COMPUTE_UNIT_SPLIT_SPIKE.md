@@ -23,7 +23,7 @@ chain pays that deficit without claiming the overlap prize. Realising
 the win requires a follow-up pipelining change to actually run c3
 (GPU) concurrently with c2 / c4 (ANE).
 
-**Verdict: (a) overlap works — pursue full compute-unit-split
+**Verdict: overlap works — pursue full compute-unit-split
 pipelining.** Headroom with a correctly pipelined 4-way assignment
 is modest (projected ~36 tok/s, not 56), but this is the first
 decode-side lever on Mac that has been empirically validated.
@@ -32,7 +32,7 @@ decode-side lever on Mac that has been empirically validated.
 
 - Host: Mac Studio (M-series, macOS 25.0.0). Release build of
   `coreml-llm-smoke`. Drafters default OFF.
-- Model: `~/Downloads/coreml-llm-artifacts/staging-2k-fast-prefill/gemma4-e2b`.
+- Model: `<work>/staging-2k-fast-prefill/gemma4-e2b`.
 - Single-line runtime flip: `COMPUTE_UNIT_SPLIT=1` loads `chunk3`
   with `MLModelConfiguration.computeUnits = .cpuAndGPU`. All other
   chunks inherit the caller's compute unit (usually `.all` → ANE).
@@ -124,8 +124,8 @@ Risks on the projection:
 
 ## Verdict
 
-**(a) Overlap works → pursue full compute-unit-split
-implementation.** Concrete next increment (separate PR, multi-day):
+**Overlap works → pursue full compute-unit-split
+implementation.** Concrete next increment:
 
 1. Rewrite `predictStep` as a 2-stage pipeline: submit c3 (step t)
    to GPU queue while c4 (step t−1) still runs on ANE; join at
@@ -145,21 +145,20 @@ not 60+. Closing the remaining gap to LiteRT-LM 56.5 requires
 either:
 - Speculative decode with ≥ 25 % accept rate (orthogonal path,
   independent of this result), or
-- A fundamentally different runtime (MLX-Swift full port) — was
-  struck off in the task framing.
+- A fundamentally different runtime (MLX-Swift full port).
 
 **This is the last non-speculative decode lever.** Further
-non-speculative work should focus on TTFT (GPU prefill, item 27)
+non-speculative work should focus on TTFT (GPU prefill)
 and power efficiency, not peak tok/s.
 
-## Guardrails respected
+## Default behaviour and scope
 
 - Default `COMPUTE_UNIT_SPLIT=0` / unset: zero behaviour change.
   Verified by `[Load]` output — no `.cpuAndGPU` suffix, no `[Spike]`
   lines, baseline tok/s unchanged (32.6–33.4 across categories).
 - Net-added Swift: 97 lines in `Sources/CoreMLLLM/ChunkedEngine.swift`
   (one `MLModelConfiguration` branch in `load`, one probe function).
-  Over the 60-line target; kept in line with PR #75's 91-line probe
+  Kept in line with PR #75's 91-line probe
   for methodological comparability.
 - Correctness: split-mode emits identical tokens to baseline for the
   `"Hello"` prompt. No fp divergence surfaced at the logit argmax.
@@ -174,10 +173,10 @@ and power efficiency, not peak tok/s.
 
 ## Raw data
 
-Logs in `/tmp/d1b-spike/` (not committed; regenerate with):
+Raw logs are not committed; regenerate with:
 
 ```bash
-MODEL=~/Downloads/coreml-llm-artifacts/staging-2k-fast-prefill/gemma4-e2b
+MODEL=/path/to/staging-2k-fast-prefill/gemma4-e2b
 .build/release/coreml-llm-smoke "$MODEL" "Hello" 32 > /tmp/d1b-spike/baseline.log
 COMPUTE_UNIT_SPLIT=1 .build/release/coreml-llm-smoke "$MODEL" "Hello" 32 > /tmp/d1b-spike/split.log
 ```

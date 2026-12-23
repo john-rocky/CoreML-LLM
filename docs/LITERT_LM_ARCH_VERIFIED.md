@@ -1,7 +1,7 @@
 # LiteRT-LM — source-verified architecture of the 56 tok/s baseline
 
 **Date:** 2026-04-22
-**Source:** `/Users/USER/Downloads/workspace/LiteRT-LM` (deep-read, not README)
+**Source:** the LiteRT-LM source tree (deep-read, not README)
 
 **Context:** LiteRT-LM's ~56 tok/s on Gemma 4 E2B on iPhone is the
 baseline we're trying to beat. Prior docs hypothesized this
@@ -96,9 +96,7 @@ Dual-bank buffers for in-place/out-of-place updates.
 
 **Source observation:** Runtime executor **does not contain quant specs**. Flag `allow_src_quantized_fc_conv_ops` exists (`llm_executor_settings.cc:86-91`) as a GPU-backend enable, but the actual per-tensor/per-channel W4/W8 decisions are baked into the `.litertlm` model file at compile time.
 
-**Implication:** to match their quant quality, we need access to the
-LiteRT compiler recipe (not public), or empirically reverse the model
-file. Either way, the quant behavior is **compile-time fixed**, not a
+**Implication:** the quant behavior is **compile-time fixed**, not a
 runtime choice we can reproduce.
 
 ---
@@ -133,8 +131,7 @@ Runtime doesn't carry architectural details; those live in the
 
 `runtime/litert_lm_main.cc:113-160` — main entry supports a benchmark mode
 via `engine_settings.GetMutableBenchmarkParams()`. No hardcoded 56 tok/s
-config in source; their published number likely comes from an external
-script + proprietary build. `is_benchmark` flag and
+config in source. `is_benchmark` flag and
 `wait_for_weights_conversion_complete_in_benchmark` hint at measurable
 GPU weight-upload overhead.
 
@@ -175,24 +172,22 @@ split (ANE drafter + ANE verify, with sync boundaries).
 **Implication for us:** a Metal port that keeps MTP-style
 draft+verify on the same device, in the same command queue, may recover
 most of contribution #2 — but only if we can replicate a drafter that
-matches base argmax. The LiteRT-LM MTP recipe is private,
-so this is gated on either
-(a) replicating the training recipe, or (b) shipping without MTP and
+matches base argmax. Shipping without MTP means
 accepting the 15-20% gap.
 
 ---
 
 ## 10. Implications for our roadmap
 
-1. **Metal port (Phase 3) is confirmed as the critical path.** LiteRT-LM's advantage is structurally Metal-GPU-first, not an ANE trick we've missed.
-2. **No shortcut to their MTP win** without the training recipe or a drafter that matches base argmax live.
+1. **Metal port is confirmed as the critical path.** LiteRT-LM's advantage is structurally Metal-GPU-first, not an ANE trick we've missed.
+2. **No shortcut to their MTP win** without a drafter that matches base argmax live.
 3. **Our current CoreML+ANE stack ceiling** is bounded by the 3-6× Metal GPU kernel advantage over our ANE dispatch path for this model size.
 4. **Match items 3-6 in order** during Metal port work: Q-only KV sharing, sliding-window KV bound, GPU sampling, graph-baked quant. Each is ~5% gain at low engineering cost.
 5. **Do not pursue "beat LiteRT on ANE."** The source-level evidence rules this out.
 
 ---
 
-## 11. Citations (all in `/Users/USER/Downloads/workspace/LiteRT-LM/`)
+## 11. Citations (all paths are inside the LiteRT-LM repository)
 
 - `runtime/executor/llm_litert_compiled_model_executor_factory.cc:63-74, 154-159, 169-180`
 - `runtime/executor/llm_executor_settings.h:38-94, 91, 96-111, 229`

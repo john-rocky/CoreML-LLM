@@ -1,10 +1,8 @@
 # LiteRT-LM transfer analysis — what's transferable to our CoreML/ANE W4A16 stack
 
 **Date:** 2026-04-26
-**Branch:** `research/litert-lm-transfer`
-**Scope:** Mac-side analysis only. iPhone validation deliberately deferred per
-"Mac Studio first" rule. No Sources/ changes made by this analysis pass —
-findings hand off to per-stage feature branches if/when adopted.
+**Scope:** Mac-side analysis only, with no iPhone validation. This analysis
+changed nothing under Sources/.
 
 This is a focused follow-up to `docs/LITERT_LM_ARCH_VERIFIED.md` (LiteRT-LM
 runtime source-read, 2026-04-22) and `docs/LITERT_CONTAINER_ANALYSIS.md`
@@ -15,9 +13,9 @@ you haven't.
 
 ## 0. TL;DR
 
-> The headline LiteRT-LM techniques the original task asked us to port —
-> external mmap embedding (Phase 2) and per-layer-embedding externalization
-> (Phase 3) — **are already shipping in our W4A16 stateful path.**
+> The headline LiteRT-LM techniques to port —
+> external mmap embedding and per-layer-embedding externalization
+> — **are already shipping in our W4A16 stateful path.**
 > What's NOT yet ported: (a) a clean inventory of how much of the bundle
 > each piece accounts for, (b) `outputBackings` to suppress unused / state-
 > aliased outputs on the prediction call, and (c) the unnecessary 6 MB/step
@@ -42,8 +40,8 @@ Concrete results:
 
 3. **PLE is already external** — and is the elephant in the room. The
    `embed_tokens_per_layer_q8.bin` file alone is **2.2 GB**, dwarfing the
-   1.09 GB decoder chunks. Phase 3 of the task ("search for PLE in graph,
-   externalize if present") is moot — the architectural decision was made
+   1.09 GB decoder chunks. Searching for PLE in the graph and externalizing
+   it is moot — the architectural decision was made
    in v1.4.x.
 
 4. **outputBackings is unused everywhere.** `grep` across `Sources/` and
@@ -61,14 +59,14 @@ Concrete results:
    §1) and does not transfer to ANE. Already documented at line 191 of that
    doc — "Do not pursue 'beat LiteRT on ANE.'"
 
-The remaining transferable wins are small (Phase 5 outputBackings is single-
+The remaining transferable wins are small (outputBackings is single-
 digit % at best). The largest realistic optimization on this stack is
 *shrinking the PLE table* — but that's an architectural change to Gemma 4,
 not a runtime port.
 
 ---
 
-## 1. Phase 1 — Size and graph audit
+## 1. Size and graph audit
 
 ### 1.1 Method
 
@@ -90,7 +88,7 @@ between aligned blocks).
 
 ### 1.2 Decoder mlmodelc breakdown (chunks-k8 path, W4 LUT, FP16 activations)
 
-Source: `/Users/USER/Downloads/workspace/CoreML-LLM/output/gemma4-e2b/chunks-k8/chunk{1,2,3,4}.mlpackage`
+Source: `output/gemma4-e2b/chunks-k8/chunk{1,2,3,4}.mlpackage`
 
 | chunk | total | weights | const tensors | dominant role | layer range (E2B) |
 |---|---:|---:|---:|---|---|
@@ -143,7 +141,7 @@ RMSNorm scales.
 
 ### 1.5 Full bundle size
 
-Source: `/Users/USER/Downloads/workspace/CoreML-LLM/build/gemma4_stateful_ab/linear/gemma4_e2b_stateful_chunks/`
+Source: `build/gemma4_stateful_ab/linear/gemma4_e2b_stateful_chunks/`
 
 | component | size | format | mmap'd by Swift |
 |---|---:|---|---|
@@ -196,9 +194,9 @@ dedup (-192 MB), not PLE compression.
 
 ---
 
-## 2. Phase 2 — External mmap embedding: ALREADY SHIPPED
+## 2. External mmap embedding: ALREADY SHIPPED
 
-The original task wanted us to:
+The port would have needed these steps:
 1. Export embedding to a separate binary file. ✅ Already at
    `embed_tokens_q8.bin` (INT8) + `embed_tokens_scales.bin` (FP16 per-row
    scales).
@@ -218,11 +216,11 @@ The dequant is non-trivial and worth noting:
   `vDSP.multiply(scale, …)` → `vImageConvert_PlanarFtoPlanar16F` to FP16.
   ~4-6× scalar speedup per the file's own comment.
 
-**No code changes recommended.** Phase 2 of the task is already in production.
+**No code changes recommended.** This is already in production.
 
 ---
 
-## 3. Phase 3 — Per-layer embedding (PLE): ALREADY SHIPPED, AND IS THE BIGGEST FILE
+## 3. Per-layer embedding (PLE): ALREADY SHIPPED, AND IS THE BIGGEST FILE
 
 The PLE *table* is `embed_tokens_per_layer_q8.bin` — **2.20 GB INT8**.
 
@@ -243,7 +241,7 @@ So:
 - This is structurally identical to LiteRT-LM's split (Section 1
   "Per-layer embedder" external, projection inside the main TFLite).
 
-**No code changes recommended.** Phase 3 of the task is already in production.
+**No code changes recommended.** This is already in production.
 
 The one open question — whether the 2.20 GB on-disk PLE table can be made
 smaller — is an architecture / quantization-strategy question, not a
@@ -251,7 +249,7 @@ runtime port. Documented in §1.6 as the largest potential bundle-size win.
 
 ---
 
-## 4. Phase 5 — outputBackings / KV copyBack audit: ACTUAL GAPS HERE
+## 4. outputBackings / KV copyBack audit: ACTUAL GAPS HERE
 
 ### 4.1 outputBackings is unused
 
@@ -339,48 +337,44 @@ make chunks 3 and 4 also `using:` chunk_2's `MLState`. That requires:
 - Or iOS18's cross-model state sharing (MLState handles tied to a
   shared name) — this is undocumented as of cml9 and may not exist.
 
-Both are larger surgery than a 1-day task. Recording as a follow-up.
+Both are larger surgery than a 1-day task.
 
-### 4.7 Concrete recommendation for a follow-up branch
+### 4.7 Concrete recommendation
 
 Order of operations, smallest engineering first:
 
 1. **One-line outputBackings on chunk_4 to bind `token_logit` and
    `hidden_states_out` to scratch.** Saves ~21 MB/s + allocator pressure.
-   ~1 hour. Branch: `feat/chunk4-outputbackings`.
+   ~1 hour.
 2. **Same on chunk_2** for the KV alias outputs, with chunks 3/4 reading
    from the same backings. Saves ~240 MB/s. **iPhone validation required**
    — outputBackings + IOSurface interaction with ANE is hardware-dependent,
-   not Mac-only verifiable. ~1-2 days. Branch: `feat/chunk2-kv-iosurface`.
+   not Mac-only verifiable. ~1-2 days.
 3. **Multifunction merge of chunks 2-4 + shared state** — eliminates the
    alias problem at the graph level. Significant, ~1-2 weeks.
-   Out of scope for v1.7.0; queue for v1.8.0.
 
 None of (1), (2), (3) requires changing the W4A16 weight format or the
 external embedding pipeline.
 
 ---
 
-## 5. What we deliberately did NOT do (and why)
+## 5. What this analysis did not cover (and why)
 
-- **Phase 4 (KV layout audit):** `LITERT_CONTAINER_ANALYSIS.md:127` already
+- **KV layout audit:** `LITERT_CONTAINER_ANALYSIS.md:127` already
   established that LiteRT-LM uses K=(1,1,ctx,head_dim), V=(1,1,head_dim,ctx),
   and that this matches our ChunkedEngine. No layout transpose is needed.
-- **Phase 6 (prefill_bN):** Already in flight on `stage3-prefill-bn` branch
-  per `docs/ROADMAP_2026_04_26.md:316`. Mac
-  shipped, iPhone validation pending. Re-doing it on this branch would be
-  duplicate work.
-- **W4A8 / W8A8 activation quantization:** explicitly excluded by the task
-  framing. `STAGE1_W4A8_FINAL.md` is the canonical close.
+- **prefill_bN:** handled separately. Mac shipped; iPhone validation was
+  pending at the time of writing.
+- **W4A8 / W8A8 activation quantization:** not covered here.
+  `STAGE1_W4A8_FINAL.md` is the canonical close.
 - **iPhone benchmarks:** scoped out of this analysis. The `outputBackings`
-  recommendations in §4.7 are explicitly gated on a future iPhone session.
+  recommendations in §4.7 still need iPhone validation.
 
 ---
 
 ## 6. Appendix — chunks-k8 size breakdown raw output
 
 Generated by `scripts/print_coreml_size_breakdown.py` on 2026-04-26.
-Saved as `/tmp/chunks_k8_breakdown.txt` during this analysis pass.
 
 Top tensors per chunk (rounded):
 
@@ -408,7 +402,7 @@ To regenerate:
 
 ```bash
 python3.12 scripts/print_coreml_size_breakdown.py \
-  /Users/USER/Downloads/workspace/CoreML-LLM/output/gemma4-e2b/chunks-k8/chunk{1,2,3,4}.mlpackage
+  output/gemma4-e2b/chunks-k8/chunk{1,2,3,4}.mlpackage
 ```
 
 ---
@@ -419,11 +413,8 @@ python3.12 scripts/print_coreml_size_breakdown.py \
 - `docs/LITERT_CONTAINER_ANALYSIS.md` — `.litertlm` container layout.
 - `docs/STAGE1_W4A8_FINAL.md` — Stage 1 W4A8 close-out (W4A16 is the
   operating point).
-- `docs/ROADMAP_2026_04_26.md` — current stage roadmap; Stage 3
-  prefill_bN claims Phase 6 of the original task spec.
 - `Sources/CoreMLLLM/EmbeddingLookup.swift` — the production
-  external-mmap-INT8 embedding loader (Phase 2 + 3 already implemented).
+  external-mmap-INT8 embedding loader (token and per-layer embeddings).
 - `Sources/CoreMLLLM/Gemma4StatefulEngine.swift:289-348` — the prediction
-  call site where outputBackings would slot in (Phase 5 work).
-- `scripts/print_coreml_size_breakdown.py` — the size-audit tool produced
-  by this branch.
+  call site where outputBackings would slot in.
+- `scripts/print_coreml_size_breakdown.py` — the size-audit tool.

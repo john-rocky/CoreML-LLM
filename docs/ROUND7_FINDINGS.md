@@ -1,10 +1,10 @@
-# Round 7 Findings — ANE-only acceleration, drafter-dead era
+# Findings: ANE-only acceleration without speculative decoding
 
 **Date:** 2026-04-21
 **Context:** EAGLE-3 on Gemma 4 E2B concluded unable to produce speedup
-on small models (today's finding). Research pass to find genuinely
+on small models. A search for genuinely
 novel ANE-only methods that are NOT speculative decoding and NOT KV
-compression. Every arxiv ID below was fact-checked via WebFetch.
+compression. Every arxiv ID below was checked by fetching the page.
 
 ---
 
@@ -30,14 +30,14 @@ compression. Every arxiv ID below was fact-checked via WebFetch.
 
 ## Math verification — spec decoding on ANE
 
-### Measured inputs (from `docs/EAGLE3_INTEGRATION_STATE.md:101`, `docs/PHASE_B_LIVE_ACCEPT_RATE_GAP.md`)
+### Measured inputs (from iPhone measurements and `docs/PHASE_B_LIVE_ACCEPT_RATE_GAP.md`)
 
 | Quantity | Value | Source |
 |---|---|---|
 | Base decode @ 2K | 32.3 ms | 31 tok/s measured |
 | Base decode @ 8K | 66 ms | 15 tok/s measured |
 | EAGLE-3 drafter forward (ANE) | ~5 ms | `ANE_OPTIMIZATION_SURVEY.md:90` |
-| Verify K=3 per call @ 2K | **31.5 ms** (iPhone measured) | `EAGLE3_INTEGRATION_STATE.md:101` |
+| Verify K=3 per call @ 2K | **31.5 ms** (iPhone measured) | iPhone measurement |
 | CV drafter forward (Mac CPU+GPU, 3 Qwen steps) | **46-47 ms** | `PHASE_B_LIVE_ACCEPT_RATE_GAP.md:95-119` |
 | EAGLE-3 training acc | 0.7494 / 0.406 / 0.239 | training eval |
 | EAGLE-3 training τ | 2.13 | training eval |
@@ -57,7 +57,7 @@ With training τ=2.13:
 ### The oracle-vs-live gap
 
 `PHASE_B_LIVE_ACCEPT_RATE_GAP.md` documents a 3-9× gap between
-oracle-replay bench numbers (used to justify Phase A5) and actual live
+oracle-replay bench numbers and actual live
 decoding. Oracle replay measures drafter-vs-corpus agreement; live
 decoding needs drafter-vs-Gemma-argmax agreement. Gemma's argmax often
 diverges from the corpus after a few tokens even when both are valid
@@ -86,7 +86,7 @@ with the math once live-acc correction is applied.
 sd.npu's 1.06-3.81× is Qualcomm Hexagon with retrieval drafters, not
 Apple ANE with EAGLE-class drafters.
 
-### Caveats / open directions (not pursued this round)
+### Caveats / open directions (not pursued)
 
 - Retrieval drafters (PLD/SAM/SuffixDecoding) have drafter_cost = 0 ms
   (CPU, overlapped). Break-even drops further. Per live measurement
@@ -99,7 +99,7 @@ Apple ANE with EAGLE-class drafters.
 
 ---
 
-## Gemma 3n native sparsity check (R7-5)
+## Gemma 3n native sparsity check
 
 **Result:** REFUTED. Gemma 4 E2B does NOT inherit Gemma 3n's
 `activation_sparsity_pattern` config field.
@@ -125,14 +125,14 @@ dense GeGLU FFN. The "free native sparsity" hypothesis fails.
 
 ### Implication
 
-Retrofit activation sparsity methods (R7-1/3/4) have real headroom —
+Retrofit activation sparsity methods (COMPACT, LaRoSA, SCAP) have real headroom —
 Gemma 4 E2B genuinely runs dense FFN with no sparsification.
 
 ---
 
 ## Verified candidates (retrofit post-training)
 
-### R7-1. COMPACT — Joint vocab + FFN pruning  ★ top pick
+### COMPACT — Joint vocab + FFN pruning  ★ top pick
 
 - **arXiv 2509.06836** (Eugene Kwek, Wenpeng Yin; Sep 2025, v3 Oct 2025)
 - **Verified:** Abstract mentions "Qwen, LLaMA, and Gemma families
@@ -155,7 +155,7 @@ Gemma 4 E2B genuinely runs dense FFN with no sparsification.
 - **Top risk:** Repo not public yet as of this writing. May need
   re-implementing calibration scoring from paper.
 
-### R7-3. LaRoSA — Layerwise rotated top-k sparsity
+### LaRoSA — Layerwise rotated top-k sparsity
 
 - **arXiv 2507.01299** (Kai Liu et al., ICML 2025)
 - **Verified:** Training-free, layerwise orthogonal rotations
@@ -171,12 +171,12 @@ Gemma 4 E2B genuinely runs dense FFN with no sparsification.
 - **Expected gain:** Paper 1.30× is GPU with sparse kernels. ANE
   static-mask variant trades adaptivity for convertibility; realistic
   **+1.5-2.5 tok/s @ 2K, +1-1.5 @ 8K** at 35% static sparsity.
-- **Effort:** 4-5 days. Compose with V6-6 (SpinQuant/QuaRot) once that
-  lands — shared rotation infra.
+- **Effort:** 4-5 days. Composes with SpinQuant/QuaRot (shared rotation
+  infra).
 - **Top risk:** Static-mask quality drop on Gemma 4 (untested). 1-day
   calibration PPL sweep before committing.
 
-### R7-4. SCAP — Per-layer statistical sparsity threshold
+### SCAP — Per-layer statistical sparsity threshold
 
 - **arXiv 2412.07174** (Chua/Pan/Jain; NeurIPS 2024 ENLSP-IV
   Workshop — NOT main track)
@@ -191,12 +191,12 @@ Gemma 4 E2B genuinely runs dense FFN with no sparsification.
   gating at runtime dynamic — same static-mask caveat as LaRoSA.
 - **Training-free:** ✅ YES (calibration only)
 - **Expected gain:** Modest. **+0.5-1.5 tok/s @ 2K, +0.3-1 @ 8K**.
-- **Effort:** 2 days. Cheapest of the set; worth doing if R7-1 already
+- **Effort:** 2 days. Cheapest of the set; worth doing if COMPACT already
   cut the obvious neurons.
 - **Top risk:** Weakest evidence base (workshop paper, numbers not
   abstracted). POC first before commit.
 
-### R7-2. R-Sparse — Rank-aware GeGLU activation sparsity
+### R-Sparse — Rank-aware GeGLU activation sparsity
 
 - **arXiv 2504.19449** (Zhang/Liu/Tian/Khaitan/Wang/Li; ICLR 2025,
   VITA-Group attribution unconfirmed from abstract)
@@ -220,12 +220,12 @@ Gemma 4 E2B genuinely runs dense FFN with no sparsification.
 
 ---
 
-## Rejected from Round 7
+## Rejected candidates
 
 | Item | arxiv | Why rejected |
 |---|---|---|
-| FlashHead (lm_head 1.75×) | 2603.14591 | Hallucination — 2026-06 future date |
-| Garbage Attention (BOS-sink prune) | 2601.06787 | WebFetch anomaly; abstract doesn't quantify Gemma-3-4B results |
+| FlashHead (lm_head 1.75×) | 2603.14591 | Could not be verified — 2026-06 future date |
+| Garbage Attention (BOS-sink prune) | 2601.06787 | Fetch anomaly; abstract doesn't quantify Gemma-3-4B results |
 | Amber Pruner (2:4 N:M sparsity) | 2508.02128 | Prefill-only per paper. Decode-bound is our issue |
 | SparseInfer, TurboSparse, dReLU | various | All require ReLU; Gemma 4 uses GeGLU |
 | FlexiDepth, ConfLayers, GateSkip | various | Dynamic per-token layer dispatch; static CoreML incompatible |
@@ -235,34 +235,33 @@ Gemma 4 E2B genuinely runs dense FFN with no sparsification.
 
 ---
 
-## Proposed execution order
+## Suggested order
 
-1. **R7-1 COMPACT POC** (3-5 days) — top pick. Gemma family tested per
+1. **COMPACT POC** (3-5 days) — top pick. Gemma family tested per
    paper; static-graph clean.
-2. **R7-4 SCAP audit** (2 days) — cheap supplement, only if R7-1 hasn't
+2. **SCAP audit** (2 days) — cheap supplement, only if COMPACT hasn't
    already captured obvious prunable neurons.
-3. **R7-3 LaRoSA** (4-5 days) — after SpinQuant/QuaRot (V6-6) lands.
-4. **R7-2 R-Sparse** (4-6 days) — last, highest infra risk.
+3. **LaRoSA** (4-5 days) — after SpinQuant/QuaRot.
+4. **R-Sparse** (4-6 days) — last, highest infra risk.
 
 ### Composability
 
-R7-1 shrinks dims. R7-3/4 sparsify within shrunken FFN. All stack
-with existing Phase 0/1 roadmap items.
+COMPACT shrinks dims. LaRoSA and SCAP sparsify within shrunken FFN.
 
 ### Realistic aggregate
 
-If R7-1 + R7-3 (static-mask) + R7-4 all land:
+If COMPACT + LaRoSA (static-mask) + SCAP all work:
 - @ 2K: 31 → **35-37 tok/s** (+4-6)
 - @ 8K: 15 → **17-19 tok/s** (+2-4)
 
 Still does not reach LiteRT 56 tok/s. ANE-only ceiling after all
-Round 7 candidates plus existing Phase 0/1 roadmap items:
+these candidates plus the other ANE-only optimizations:
 ~40 tok/s @ 2K, ~22 tok/s @ 8K. This is a hard ceiling under the
 "no Metal port, no fine-tune, no new drafter" constraint.
 
 ---
 
-## What the Round 7 pass confirmed and refuted
+## What was confirmed and refuted
 
 ### Refuted
 - "Gemma 3n-style activation sparsity is inherited for free" — No.
@@ -272,9 +271,6 @@ Round 7 candidates plus existing Phase 0/1 roadmap items:
 - "xKV / DuoAttention / HeadKV / Ada-KV / Expected Attention fit
   our stack" — All fail (online SVD / per-head variable KV / dynamic
   eviction / redundancy with existing sliding window).
-- "First-pass research agent found 5 solid candidates" — Two of five
-  had hallucinated numbers or fabricated claims. Independent WebFetch
-  verification caught the issues.
 
 ### Confirmed
 - Spec decoding math is not structurally broken for ANE small models
@@ -285,12 +281,12 @@ Round 7 candidates plus existing Phase 0/1 roadmap items:
 - Retrofit activation sparsity (COMPACT, LaRoSA family) is the
   cleanest remaining ANE-only angle under our constraints.
 - ANE Private API path (maderix/ANE + salescore Zenn, reviewed 2026-04-22,
-  source-verified) does **not** reverse drafter death and offers no
+  source-verified) does **not** change the verdict on drafters and offers no
   ROI-positive decoder recipe for Gemma 4 E2B — see
   `docs/ANE_PRIVATE_API_CONSTRAINTS.md`.
 - Source-verified reference pass 2026-04-22 over maderix/ANE, ANEMLL,
   LiteRT-LM, llama.cpp, MLX (file:line citations in each doc):
-  - **Metal Phase 3 blueprint is concrete.** `llama.cpp/src/models/gemma4-iswa.cpp`
+  - **The blueprint for a Metal port is concrete.** `llama.cpp/src/models/gemma4-iswa.cpp`
     ships a full Gemma 4 E2B path with ISWA dual-KV, Q-only KV-sharing
     via `has_kv()`, QK-norm, fused GeGLU, and FlashAttention kernel
     `f32_dk256_dv256` matching our head-dim. See `docs/METAL_PORT_REFERENCE.md`.

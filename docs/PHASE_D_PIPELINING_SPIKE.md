@@ -23,7 +23,7 @@ cannot produce overlap. The expected 1.5–2.0× audit headroom does
 ## Methodology
 
 - Host: Mac Studio (M-series, macOS 25.0.0). Release build.
-- Model: `~/Downloads/coreml-llm-artifacts/staging-2k-fast-prefill/gemma4-e2b`.
+- Model: `<work>/staging-2k-fast-prefill/gemma4-e2b`.
 - Probe added to `ChunkedEngine.runConcurrencyProbe()`, gated by
   `CHUNK_PIPELINE_SPIKE=1`. Runs once after ANE prewarm, before any
   user-visible decode. Does not modify `predictStep`. Default-off.
@@ -97,17 +97,15 @@ first answering "how do we get the ANE to accept concurrent
 submissions" at the CoreML layer (non-trivial, likely requires Apple
 engineering contact or a different compute unit mix).
 
-## Concrete next steps
+## Other directions
 
-1. **Drop Phase D1 from the priority roadmap.** Update
-   `docs/PRIORITY_ROADMAP.md` with this finding.
-2. **Escalate the other non-speculative lever** from the audit:
-   GPU prefill via MLX-Swift (item 27). TTFT win, independent of the
+1. **The other non-speculative lever** from the audit,
+   GPU prefill via MLX-Swift, is a TTFT win, independent of the
    decode serialisation constraint discovered here.
-3. If staged pipelining must be revisited: run a follow-up spike that
-   places `chunk3` on `.cpuAndGPU` while `chunk1` stays on `.all`
-   (ANE). Measure whether kernel-level overlap appears under that
-   compute-unit split. Budget: half-day. Risk: GPU-placed chunks are
+2. If staged pipelining is revisited: a follow-up spike can
+   place `chunk3` on `.cpuAndGPU` while `chunk1` stays on `.all`
+   (ANE) and measure whether kernel-level overlap appears under that
+   compute-unit split. Risk: GPU-placed chunks are
    ~3–5× slower than ANE-placed per prior ad-hoc tests, so the
    overlap has to beat a large deficit.
 
@@ -121,5 +119,5 @@ engineering contact or a different compute unit mix).
 
 ## Raw data
 
-Logs in `/tmp/d1-spike/` (not committed; regenerate with the commands
-in §Methodology).
+Raw logs are not committed; regenerate with the commands
+in §Methodology.

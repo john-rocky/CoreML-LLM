@@ -2,7 +2,7 @@
 
 **Date:** 2026-04-15
 **Scope:** Track the per-chunk dispatch-overhead win from the runtime
-warm-path optimizations landed in this branch. None of these change the
+warm-path optimizations. None of these change the
 model graph or numerical outputs — they target Swift-side allocation,
 plan-build, and shape-trace overhead.
 
@@ -13,7 +13,7 @@ iPhone 17 Pro reference baseline: 31.4 tok/s @ 2K.
 
 ---
 
-## What landed
+## What changed
 
 | ID | Item | Where | Predicted gain (per step) |
 |----|---|---|---|
@@ -29,23 +29,23 @@ The existing `[Profile]` log line in `ChunkedEngine.predictStep` (printed on
 step 1 and every 10th step) is the per-chunk timing source; no extra
 hooks were needed.
 
-## What was deferred and why
+## What was not implemented and why
 
-| Item from task list | Status | Reason |
+| Item | Status | Reason |
 |---|---|---|
-| Async predict pipelining | Not implemented | The four chunks have a strict data dependency (`c1.h → c2 in → c2.h → c3 in → ...`); no parallelism is available within a single decode step. Cross-step overlap (staged pipelining) is tracked separately in `BASELINE_SPEED_AUDIT.md` as a multi-day Phase D1 effort, not a runtime micro-op. |
+| Async predict pipelining | Not implemented | The four chunks have a strict data dependency (`c1.h → c2 in → c2.h → c3 in → ...`); no parallelism is available within a single decode step. Cross-step overlap (staged pipelining) is a separate multi-day effort described in `BASELINE_SPEED_AUDIT.md`, not a runtime micro-op. |
 | MLDictionaryFeatureProvider → MLMultiArrayFeatureProvider | Not implemented | The chunk inputs are heterogeneous (hidden_states, masks, RoPE, KV) which `MLDictionaryFeatureProvider` already represents directly. Replacing it would require a custom MLFeatureProvider subclass with no measurable win because the dictionary literal is built on the stack and the bottleneck is ANE dispatch, not feature-provider lookup. |
-| iOS 26 `preferredSchedulingPriority` | Not implemented | No such public API surfaced as of coremltools 9.0 / iOS 26 SDK. Left a `// TODO` placeholder is unnecessary since adding one without a known API contract is dead code. Re-evaluate if Apple ships an iOS 26.x point release with new `MLPredictionOptions` / `MLModelConfiguration` flags. |
+| iOS 26 `preferredSchedulingPriority` | Not implemented | No such public API surfaced as of coremltools 9.0 / iOS 26 SDK. Re-evaluate if Apple ships an iOS 26.x point release with new `MLPredictionOptions` / `MLModelConfiguration` flags. |
 | KV-output aliasing (zero-copy) | Backed out | Initial implementation aliased `K_*_out` / `V_*_out` directly to the persistent input KV buffers. This introduces a read-after-write hazard inside the chunk's attention rewrite (the chunk reads the pre-rolled cache to compute attention before writing the new entry). Kept the explicit `copyBack(...)` memcpy for parity safety. We still win the per-step output-buffer allocation; the memcpy itself is small (~0.05 ms total). |
 
 ## How to verify on device
 
-1. Pull this branch, install the CoreMLLLMChat example app on iPhone 17 Pro.
+1. Install the CoreMLLLMChat example app on iPhone 17 Pro.
 2. Bench mode: set the env var via Xcode scheme → Run → Arguments → Environment Variables: `WARM_PATH_BENCH=1`. The extra `[WarmPath]` log line confirms backings were wired.
 3. Run a single 100-token generation on each prompt category from `Sources/accept-rate-bench/Prompts.swift` (`chat-define-transformer`, `code-complete-sum`, `qa-where-is-swift`, `sum-para-ane`).
 4. Capture the final `[Profile] ... c1=... c2=... c3=... c4=...` line for each run. Compare against the same prompts on `main`.
 
-CSV schema for collation (`/tmp/warm-path-bench.csv`):
+CSV schema for collation:
 
 ```
 prompt,branch,c1_ms,c2_ms,c3_ms,c4_ms,sum_ms,total_ms,tok_per_s

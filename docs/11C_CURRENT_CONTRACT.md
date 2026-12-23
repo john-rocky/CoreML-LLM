@@ -1,6 +1,6 @@
-# 11C Audit: Current Verify I/O Contract
+# Audit: Current Verify I/O Contract
 
-**Status:** Phase 0 audit — 2026-04-17. Read-only; no code changed.
+**Date:** 2026-04-17
 
 ---
 
@@ -119,7 +119,7 @@ After the verify call returns, the engine calls `commitAccepted(accepted)` which
 
 The next decode step starts with `kSliding1`, `kFull1`, `kSliding2`, `kFull2` already containing KV entries from the *rejected* draft tokens `d1` (if only `d0` was accepted). Layer-13's sliding window has been shifted by 3 positions regardless of how many tokens were accepted.
 
-This is the mechanism identified by PR #72 and documented in `docs/PHASE_B_DECISION.md`:
+This is the mechanism identified by PR #72:
 > "verify writes drafter proposals into the KV cache at positions P+1..P+K-1 before the acceptance decision. Subsequent target argmaxes condition on contaminated cache."
 
 ---

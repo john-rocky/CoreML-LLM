@@ -1,9 +1,8 @@
 # Qwen3.5 future improvement ideas
 
-After v1.8.0 ship: 0.8B 48→43 tok/s + 2B 27→25 tok/s clean output on
+As of v1.8.0: 0.8B 48→43 tok/s + 2B 27→25 tok/s clean output on
 iPhone 17 Pro using full-vocab rep_penalty workaround for fp16 ANE
-bias. These ideas are NOT yet implemented; record here for the next
-iteration.
+bias. These ideas are NOT yet implemented.
 
 ## C. Multi-token batched prefill
 

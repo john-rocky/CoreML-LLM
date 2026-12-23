@@ -1,15 +1,14 @@
 # LookAhead K=8 probe — results
 
-**Status:** Mac sanity = GO (30.15 ms median), iPhone measurement pending
+**Status:** Mac sanity = GO (30.15 ms median)
 **Branch:** `probe/lookahead-k8`
-**Gate source:** `docs/LOOKAHEAD_PROBE_HANDOFF.md` §2.4
 
 ## Decision gate
 
 | Measured verify_qK=8 median | Verdict | Next step |
 |---|---|---|
-| < 50 ms | GO | Full LookAhead implementation (§3 of the plan) |
-| 50 – 70 ms | MARGINAL | Defer; revisit if Metal Phase 3 slips |
+| < 50 ms | GO | Full LookAhead implementation |
+| 50 – 70 ms | MARGINAL | Defer |
 | > 70 ms | KILL | K-linear scaling confirmed; close LookAhead route |
 
 ## Setup
@@ -17,7 +16,7 @@
 **Mac (conversion):**
 ```bash
 cd conversion
-PYENV_VERSION=lama-cml python build_verify_chunks.py --K 8 \
+python build_verify_chunks.py --K 8 \
   --model gemma4-e2b --ctx 2048 \
   --output ../output/gemma4-e2b/chunks-k8 --keep-tmp
 ```
@@ -27,7 +26,7 @@ Build target: `output/gemma4-e2b/chunks-k8/chunk{1-4}.mlpackage`
 
 **Mac (compile):**
 ```bash
-cd /Users/USER/Downloads/workspace/CoreML-LLM
+cd <work>/CoreML-LLM
 for c in chunk1 chunk2 chunk3 chunk4; do
   xcrun coremlcompiler compile \
     output/gemma4-e2b/chunks-k8/${c}.mlpackage \
@@ -38,7 +37,7 @@ done
 **Mac (bundle assembly):**
 ```bash
 ./scripts/assemble_lookahead_probe_bundle.sh
-# → /Users/USER/Downloads/device_deploy_lookahead_probe/
+# → <work>/device_deploy_lookahead_probe/
 ```
 
 Copies `coreml-llm-artifacts/backup-iphone-2k/` as base (no drafter artefacts,
@@ -61,7 +60,7 @@ xcrun devicectl device copy to \
   --device "$DEVICE" \
   --domain-type appDataContainer \
   --domain-identifier com.example.CoreMLLLMChat \
-  --source /Users/USER/Downloads/device_deploy_lookahead_probe \
+  --source <work>/device_deploy_lookahead_probe \
   --destination Documents/Models/gemma4-e2b-lookahead-probe
 
 # Verify both bundles are present:
@@ -86,7 +85,7 @@ on-device test target). Or run on Mac first:
 
 ```bash
 swift run -c release verify-k8-probe \
-  /Users/USER/Downloads/device_deploy_lookahead_probe 25
+  <work>/device_deploy_lookahead_probe 25
 ```
 
 Mac-side numbers are a sanity check only — the go / no-go gate uses
@@ -97,7 +96,7 @@ Mac-side numbers are a sanity check only — the go / no-go gate uses
 ### Mac (Mac Studio, 2026-04-22, 15 iter)
 
 Hardware: M-series Mac Studio. Bundle:
-`/Users/USER/Downloads/device_deploy_lookahead_probe` (2K ctx,
+`<work>/device_deploy_lookahead_probe` (2K ctx,
 K=8 verify chunks). Compute units: `cpuAndNeuralEngine` (default).
 
 ```
@@ -241,37 +240,6 @@ Near-flat scaling at K=3 is the reason LookAhead is worth probing at all.
 Question: does the flat regime extend to K=8, or does K=8 cross into a
 different ANE scheduling regime (e.g. multi-tile dispatch, additional
 partial-buffer spills)?
-
-## Verdict
-
-**TODO — fill in after measurement.**
-
-```
-GO | MARGINAL | KILL — <one-sentence reason citing the median>
-```
-
-### If GO
-
-Proceed to §3 of `docs/LOOKAHEAD_PROBE_HANDOFF.md`:
-
-1. Write `Sources/CoreMLLLM/LookaheadEngine.swift` (~300 LOC)
-2. Extend `SpeculativeTarget` protocol for K≥8 verify
-3. N-gram cache ring buffer (~150 LOC)
-4. Wire into `CoreMLLLM.swift` as opt-in via env gate
-5. iPhone validation: ≥ +15% over 30 tok/s baseline
-
-### If MARGINAL
-
-- Park the K=8 chunks + probe CLI on this branch for later reuse
-- Let Metal Phase 3 progress dictate revival
-- Document the decision in this file
-
-### If KILL
-
-- Record "LookAhead K=8 — ANE K-linear confirmed, dead" in
-  `REJECTED_APPROACHES.md`
-- Close this branch without merging (or merge docs-only update)
-- Metal Phase 3 becomes the sole remaining path to LiteRT 56 parity
 
 ## Known risks and caveats
 

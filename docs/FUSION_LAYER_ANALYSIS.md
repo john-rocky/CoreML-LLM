@@ -1,6 +1,6 @@
 # EAGLE-3 Fusion Layer Analysis for Gemma 4 E2B
 
-**Date:** 2026-04-20  •  **Branch:** `feat/eagle3-on-main`
+**Date:** 2026-04-20
 **Script:** `conversion/diagnose_fusion_layers.py`
 **CSV:** `docs/FUSION_LAYER_SCORES.csv`
 
@@ -19,7 +19,7 @@ tightening (L11/L17/L23) yield a draft that sees more next-token signal?
   local HF cache snapshot
   (`~/.cache/huggingface/hub/models--google--gemma-4-E2B-it`). Gemma 4 is
   gated but the weights were already present locally — no download.
-- **Corpus:** `~/Downloads/eagle_corpus.jsonl` (same JSONL used by
+- **Corpus:** `<work>/eagle_corpus.jsonl` (same JSONL used by
   `collect_eagle_hidden_states_w4a8.py`).
 - **Sample:** 9 sequences, **991 next-token positions**
   (`--max-tokens 1000 --seq-len 256 --min-seq 16`). Last position of each
@@ -89,7 +89,7 @@ of the model topology and should transfer.
 but that delta is inside the noise floor of the low band: every layer in
 L1..L11 has logp within ~4 nats of every other (all close to
 near-uniform), i.e. no shallow layer is a meaningfully better "low
-feature" than another by this measure. The two proposed shifts
+feature" than another by this measure. The two other shifts
 (shifted-outward [2,17,32], tighter [11,17,23]) are both clearly
 **worse** than the current triple: [2,17,32] loses 7 nats (switching
 high=34 to 32 drops logp by 10.7), and [11,17,23] loses 28 nats (dropping
@@ -106,9 +106,9 @@ and any shift destroys more signal than it gains.**
 ## Reproduce
 
 ```bash
-cd /path/to/CoreML-LLM-eagle3-main
+cd /path/to/CoreML-LLM
 python3 conversion/diagnose_fusion_layers.py \
-    --corpus ~/Downloads/eagle_corpus.jsonl \
+    --corpus "<work>/eagle_corpus.jsonl" \
     --max-tokens 1000 \
     --csv-out docs/FUSION_LAYER_SCORES.csv
 ```

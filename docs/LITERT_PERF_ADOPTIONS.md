@@ -10,8 +10,7 @@ that depend on a working drafter are deferred and listed in §Deferred.
 **Implementation status (2026-04-19):** items S1 (router), S2, S4, T1 (LRU
 variant), T2, T3, T4, T5 are landed in this PR. S1 (converter),
 constant-sharing audit script, and the new ane-residency-gate CLI ship
-alongside; conversion artifacts have NOT been re-exported (do that on a
-machine with the HF checkpoint and coremltools). S3 (dual-bank KV) and the
+alongside; conversion artifacts have NOT been re-exported. S3 (dual-bank KV) and the
 in-graph embedding dequant variant of T1 are deferred — both require a
 non-trivial converter pass.
 
@@ -34,11 +33,10 @@ fix, not runtime perf.
 A side-by-side comparison of LiteRT-LM's production runtime against `ChunkedEngine`,
 filtered to items that move **decode tok/s** or **joule-per-token / sustained tok/s
 under thermal load**. Sampling, constrained decoding, tool calling, multi-language
-bindings, etc. are out of scope here (see the Engine-wide gap report in chat
-history if needed).
+bindings, etc. are out of scope here.
 
 Baseline this is measured against: 14.5 tok/s @ ctx 8192 on iPhone 17 Pro
-(`BASELINE_SPEED_AUDIT.md`). Goal still 50 tok/s @ 8K (`PRIORITY_ROADMAP.md`).
+(`BASELINE_SPEED_AUDIT.md`). The goal is 50 tok/s @ 8K.
 
 ---
 
@@ -121,7 +119,7 @@ Baseline this is measured against: 14.5 tok/s @ ctx 8192 on iPhone 17 Pro
   cos/sin (`cos_sliding.npy`, `sin_sliding.npy`, `cos_full.npy`, `sin_full.npy`)
   may be embedded redundantly inside chunks that need them.
 - **Why it's a win:** less working-set pressure on the 32 MB ANE SRAM
-  (`PRIORITY_ROADMAP.md` 0g notes the 30 % cliff at 32 MB) and fewer pages to
+  (there is a 30 % cliff at 32 MB) and fewer pages to
   keep resident. Sustained throughput improves indirectly via fewer SRAM refills.
 - **Implementation sketch:** audit each chunk's constants with
   `coremltools.models.MLModel(chunk).get_spec()`; for any constant ≥1 MB that
@@ -255,8 +253,7 @@ revisiting the speculative path:
   *with the verify pass* (separate from S2 which overlaps with chunk4) only
   pays back if speculation actually accepts.
 
-These belong on the roadmap **after** an MTP retrain or comparable success;
-they are not standalone speed wins.
+They are not standalone speed wins.
 
 ---
 
@@ -288,24 +285,11 @@ they are not standalone speed wins.
 | 8 | **S3** Dual-bank KV cache | ○ | ○ | medium-high | DEFERRED (converter required) |
 | 9 | **S4** Constant-tensor sharing audit | △ | ○ (SRAM) | low | audit script DONE; results-driven externalisation deferred |
 
-Recommended order to land:
-1. **T5** — purely Swift, immediately reduces wasted energy in the current
-   "speculation underperforms" steady state.
-2. **T2** — protects everything that follows from regressions.
-3. **T1 (LRU variant first)** — half-day Swift change with measurable thermal payoff.
-4. **S1** — biggest TTFT win; unlocks T4.
-5. **S2** — moderate engineering, modest but compounding gain.
-6. Re-measure baseline; reassess S3/S4/T1-graph based on what's left.
-
 ---
 
 ## Cross-references
 
-- Engine-wide gap inventory (sampling, constraints, tool calling, etc.) — chat
-  history 2026-04-19 ("LiteRT-LM vs CoreML-LLM 完全ギャップ分析").
 - LiteRT-LM model graph & MTP design — `LITERT_RUNTIME_ANALYSIS.md`,
   `LITERT_CONTAINER_ANALYSIS.md`.
 - Why separate-architecture drafters are blocked on E2B — `DRAFTER_DEAD_FOR_E2B.md`.
-- Current speed baseline & open candidates — `BASELINE_SPEED_AUDIT.md`,
-  `PRIORITY_ROADMAP.md`.
-- Thermals / power measurements — `POWER_BENCH.md`.
+- Current speed baseline & open candidates — `BASELINE_SPEED_AUDIT.md`.

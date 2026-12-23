@@ -66,8 +66,8 @@ k14 to v14 would force V = K numerically, which is a quality regression
 — the self-attention output would degenerate to `softmax(QK) K` instead
 of `softmax(QK) V`, losing all learned V-space structure.
 
-Forcing alias without retraining = lossy. Since this session's goal is
-strict lossless optimization, closing this lever.
+Forcing alias without retraining = lossy, so this lever is closed for
+strict lossless optimization.
 
 ## Recoverable cousin
 
@@ -77,7 +77,7 @@ the tree for that case.
 
 ## Next lever
 
-**Blockwise-32 per-block palettization** (`docs/PRIORITY_ROADMAP.md` §5h):
+**Blockwise-32 per-block palettization**:
 swap the current `granularity="per_grouped_channel", group_size=32` for
 `granularity="per_block", block_size=32`. Error bounds uniformly
 tightened without changing bit width; a pure reconvert pass.

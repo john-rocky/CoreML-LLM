@@ -2,15 +2,15 @@
 
 **Date:** 2026-04-19
 **Source:** `ml-explore/mlx` upstream snapshot (cloned 2026-04-19) vs current `Sources/CoreMLLLM`
-**Method:** 3 並列 Explore エージェントによる両コードベース全走査
+**Method:** 両コードベース全走査
 **Goal:** **1 秒でも高速化する**（tok/s 数値天井ではなく、体感応答時間の短縮が唯一の評価軸）
-**Purpose:** 上記ゴールの下で、秒数 ROI が最大のカードを特定する。`docs/FUNDAMENTAL_UNTRIED.md`, `docs/MAC_FIRST_EXECUTION_PLAN.md`, `docs/BASELINE_SPEED_AUDIT.md` の裏付け資料。
+**Purpose:** 上記ゴールの下で、秒数 ROI が最大のカードを特定する。`docs/FUNDAMENTAL_UNTRIED.md`, `docs/BASELINE_SPEED_AUDIT.md` の裏付け資料。
 
 ---
 
 ## 一行結論
 
-> 目標を「tok/s 上限」ではなく「**1 秒でも縮める**」に置き換えると、秒数/工数の最大 ROI は **GPU prefill (MLX-Swift, `PRIORITY_ROADMAP.md` item #27)**: TTFT 13s → ~1s、**1 生成ごとに −12 秒**の単独最大カード、工数 7–10 日。次点は **prefix / system-prompt KV cache** (turn 2+ の TTFT をさらに圧縮、0.5–1 日)。decode 側の秒短縮は **Metal-LLM 全面移植** が最大（典型 200-tok 応答で −5〜10 秒）だが数週〜数ヶ月。**ANE Python wiring (#1/#3)** は D1b / PR #17 / chunk consolidation の track record が示す通り期待値 ±1〜2 秒 / iPhone 遠征 1 回分で、TTFT カードを使い切った後の中小規模な賭け。Metal-LLM は「tok/s を破る唯一のルート」ではなく「**decode の秒を最大に削る手段**」と位置づけ直す。
+> 目標を「tok/s 上限」ではなく「**1 秒でも縮める**」に置き換えると、秒数/工数の最大 ROI は **GPU prefill (MLX-Swift)**: TTFT 13s → ~1s、**1 生成ごとに −12 秒**の単独最大カード、工数 7–10 日。次点は **prefix / system-prompt KV cache** (turn 2+ の TTFT をさらに圧縮、0.5–1 日)。decode 側の秒短縮は **Metal-LLM 全面移植** が最大（典型 200-tok 応答で −5〜10 秒）だが数週〜数ヶ月。**ANE Python wiring (#1/#3)** は D1b / PR #17 / chunk consolidation の track record が示す通り期待値 ±1〜2 秒 で、TTFT カードを使い切った後の中小規模な賭け。Metal-LLM は「tok/s を破る唯一のルート」ではなく「**decode の秒を最大に削る手段**」と位置づけ直す。
 
 ### 秒数 ROI ランク表（1 秒ゴール基準、典型 prompt=2K / 出力 200 tok で見積）
 
@@ -54,7 +54,7 @@ MLX 側:
 - `steel_attention_nax` — M4+ Pro/Max NAX 専用、bq=64 / bk=32
 
 CoreML-LLM 側:
-- 注意は `matmul + softmax + matmul` の 3op 分離。`docs/INTEGRATED_ROADMAP.md` #1 の ane_softmax 置換すら未着手。
+- 注意は `matmul + softmax + matmul` の 3op 分離。ane_softmax 置換すら未着手。
 - 融合 SDPA なし、vector パス/prefill パスの分離なし、NAX 非対応。
 
 ### 1.2 Quantized Matmul
@@ -70,7 +70,7 @@ CoreML-LLM 側: CoreML 変換時に `int4 palettized, group=32` 1 種のみ。�
 | RMSNorm | 1 kernel（fp16 → fp32 reduction、weight scale 融合） | CoreML 分解。音声系は **GPU RMSNorm 壊れて CPU 実装**（`AudioProcessor`） |
 | LayerNorm | 1 kernel（mean/var/affine 一発） | CoreML 分解 |
 | RoPE | traditional/modern、T=1 fast path、freqs 事前計算入力対応 | CoreML 内で生成（T=1 特化なし） |
-| Softmax | block/looped 2 パス、precise-fp32 reduction | ANE softmax は未最適（#1 で差し替え予定） |
+| Softmax | block/looped 2 パス、precise-fp32 reduction | ANE softmax は未最適 |
 | GEMV | simdgroup tile、safe/unsafe variants | 存在せず |
 | Steel GEMM | 全デバイス tile 自動（g/p/d 分類）、splitk/fused/gather/segmented | 存在せず |
 
@@ -102,7 +102,7 @@ MLX:
 
 CoreML-LLM:
 - 融合は `coremltools` 変換時の一度きり、ランタイム改変不可。
-- CoreML がサポートしない融合（ex: fused QKV、QK^T as Conv1x1、RMSNorm + Linear）は **Python 側で手動 wiring**（`docs/D1_WIRING_PATCH_PLAN.md`）するしかない。しかもまだ landed していない。
+- CoreML がサポートしない融合（ex: fused QKV、QK^T as Conv1x1、RMSNorm + Linear）は **Python 側で手動 wiring** するしかない。しかもまだ landed していない。
 - カスタムレイヤ脱出ハッチなし（CoreML Custom Layer は ANE を諦める＝意味がない）。
 
 ---
@@ -176,8 +176,6 @@ CoreML-LLM: `eval/` と `Sources/accept-rate-bench` は accept-rate と wall-clo
 ## 関連 docs
 
 - `docs/FUNDAMENTAL_UNTRIED.md` — Metal-LLM pivot の戦略論
-- `docs/MAC_FIRST_EXECUTION_PLAN.md` — Mac 側検証を先にやる方針
 - `docs/BASELINE_SPEED_AUDIT.md` — chunk 直列化が最大ボトルネックの根拠
-- `docs/INTEGRATED_ROADMAP.md` — Python 側 wiring 最適化（#1, #3, #5, #11 等）
 - `docs/LITERT_RUNTIME_ANALYSIS.md` — 比較対象である LiteRT 側の構造
 - `docs/ANE_OPTIMIZATION_SURVEY.md` — ANE を諦めない最適化の棚卸し

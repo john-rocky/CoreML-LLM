@@ -2,7 +2,7 @@
 
 Consolidated knowledge base from the 2026-04-20 → 2026-04-22 Qwen3.5-0.8B ship (v1.0.0 → v1.0.3). Organized by topic so future work on Qwen3.5 variants — or any hybrid SSM/attention LLM targeting Apple Neural Engine — can skip the dead ends.
 
-This doc is the **source of truth** for cross-cutting learnings. The 2B continuation plan lives in `QWEN35_2B_CHUNKED_HANDOFF.md`.
+This doc is the **source of truth** for cross-cutting learnings.
 
 ---
 
@@ -212,7 +212,7 @@ Must re-compile the E5 bundle.
 Happens on first ANE load after rebuild, after reinstall, or when iOS purges the ANE cache. Core ML automatically recompiles; takes 4+ minutes for a 1.4 GB model. App appears to hang — it's actually compiling. Subsequent loads are cached and fast.
 
 ### 7.3 `coremltools` environment
-Use `lama-cml` env (coremltools 8.3, Python 3.10). coremltools 9.0's BlobWriter is broken on Mac.
+Use coremltools 8.3 with Python 3.10. coremltools 9.0's BlobWriter is broken on Mac.
 
 ### 7.4 Oracle-based parity testing
 `conversion/qwen3_5_reference_oracle.py` generates HF fp32 reference logits for a fixed prompt set. iOS-side `Qwen35DecodeBenchmark` compares CoreML output top-K against the oracle. Export the JSON via `conversion/export_oracle_for_ios.py`.
@@ -300,9 +300,9 @@ heads.
 
 ## 10 · Open research directions
 
-- **2-chunk INT8 for 2B**: see `QWEN35_2B_CHUNKED_HANDOFF.md`. Enables 2B on iPhone without jetsam.
+- **2-chunk INT8 for 2B**: enables 2B on iPhone without jetsam.
 - **(Resolved 2026-04-28) MLState API**: ship via the MLKV path (§9.1).
-- **Gemma spec decoding (EAGLE-3)**: already implemented in stack, disabled by default, would give Gemma 4 E2B +30-50% if acceptance rate ≥ 40%. Pending: PR #111's EAGLE-3 retrain recovery.
+- **Gemma spec decoding (EAGLE-3)**: already implemented in stack, disabled by default, would give Gemma 4 E2B +30-50% if acceptance rate ≥ 40%.
 - **In-graph argmax output**: tested on 0.8B (`build_qwen35_decode_argmax.py`), measured 2 ms/step SLOWER on Mac. Argmax forces CPU placement, so the 500 KB logit transfer happens anyway. Not viable.
 - **Larger Qwen3.5 variants (4B/9B)**: VL checkpoints; text backbone extraction works via AutoModelForCausalLM (§1.2). Same 24-layer pattern. Bigger than 2B will definitely need chunking. Acceptance criteria from §8 apply.
 
@@ -317,9 +317,9 @@ Key commits on main (chronological):
 - #118 UTF-8 streaming fix
 - #120 INT8 palettized default + EOS fix + rep_penalty + marshal
 - v1.0.3 release
-- v1.x (this branch) MLKV path: `fix/qwen35-mseq-reconcile`
+- v1.x MLKV path: `fix/qwen35-mseq-reconcile`
 
-Feature branch (open): `fix/qwen35-mseq-reconcile` — MAX_SEQ=2048 + Gemma 4 ANE recipe + MLKV (KV in MLState, SSM stateless), 0.8B 51 tok/s / 2B 32 tok/s on Mac M4 ANE. See `docs/SESSION_2026_04_28_QWEN35_2K_ANE.md`.
+Feature branch: `fix/qwen35-mseq-reconcile` — MAX_SEQ=2048 + Gemma 4 ANE recipe + MLKV (KV in MLState, SSM stateless), 0.8B 51 tok/s / 2B 32 tok/s on Mac M4 ANE.
 
 ---
 

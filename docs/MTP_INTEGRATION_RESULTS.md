@@ -214,7 +214,7 @@ From the drafter's point of view, our HF-target inputs look "close but wrong" �
 ### 5.5 Why this was hard to see earlier
 
 - `docs/MTP_PATH_A_FINDINGS.md` stated that Google's drafter was "purpose-trained by Google against Google's reference forward." At the time this was read as "against Gemma 4's reference forward" (implicitly assumed to be HF's). In retrospect, "Google's reference forward" is **the quantized LiteRT forward**, which is a different thing.
-- Our `mtp_drafter_conversion` memory recorded parity = 0.82 as "numerical drift from TFLite quantized inference vs fp32" and flagged it as needing an on-device test. The on-device test gave us 0% — but the Mac-side TFLite-vs-HF test (this §5) would have told us the same answer in under an hour, without any integration work. It should have been the first test, not the last.
+- The drafter conversion recorded parity = 0.82 as "numerical drift from TFLite quantized inference vs fp32" and flagged it as needing an on-device test. The on-device test gave us 0% — but the Mac-side TFLite-vs-HF test (this §5) would have told us the same answer in under an hour, without any integration work. It should have been the first test, not the last.
 
 For future speculation attempts that extract Google artifacts: **always run the raw TFLite (or equivalent) artifact end-to-end against your actual target before spending a day on reimplementation.** It's a cheap disqualifier.
 
@@ -239,7 +239,7 @@ For future speculation attempts that extract Google artifacts: **always run the 
 - `Sources/CoreMLLLM/CoreMLLLM.swift:415..455` — Speculative decode loop.
 - `Examples/CoreMLLLMChat/CoreMLLLMChat/ChatView.swift:66..73` — `acc0` display.
 
-**Mac verification (new, on this docs branch — copy over if continuing):**
+**Mac verification:**
 
 - `conversion/test_mtp_tflite_acceptance.py` — **the decisive test (§5)**. Runs raw TFLite drafter end-to-end against HF Gemma 4. Use this first for any future drafter-extraction attempt.
 - `conversion/debug_tflite_metadata.py` — dumps all TFLite tensor shapes, per-tensor/per-channel quant scales, small/scalar parameters. How we found the INT8 KV cache scales and confirmed there are no hidden layer-scalar tensors.
@@ -257,19 +257,19 @@ For future speculation attempts that extract Google artifacts: **always run the 
 ## 8. Recommendations
 
 1. **Park MTP Path A.** §5 shows the drafter itself is incompatible with our HF target. No amount of PyTorch / CoreML / quantization work on our side will change this.
-2. **EAGLE-3 retrain (Path B).** We now understand the Blocker 1 root cause (training-corpus KV-sharing mismatch, see `EAGLE3_INTEGRATION_STATE.md`). A correct retrain against our own trunk's forward should hit the documented acceptance range.
+2. **EAGLE-3 retrain (Path B).** We now understand the Blocker 1 root cause (training-corpus KV-sharing mismatch). A correct retrain against our own trunk's forward should hit the documented acceptance range.
 3. **Self-trained MTP heads (Path C).** Fallback from `MTP_PATH_A_FINDINGS §7`. Freeze trunk, add 2–3 future-token heads, train with `CE(next) + λ₁·CE(t+2) + λ₂·CE(t+3)`. A100 GPU time, ~3–5 days. This is architecturally the same MTP idea, but trained against *our* target so the distribution mismatch from §5 cannot recur.
-4. **Don't re-derive the integration from scratch** when we resume. The Swift engine + multi-function chunks + diagnostics all work. Only the drafter artifact needs to change. Swapping in a different drafter `.mlmodelc` and (if I/O differs) editing the I/O bridging in `MtpSpeculativeEngine.draftOne` call site is enough.
+4. **The integration can be reused.** The Swift engine + multi-function chunks + diagnostics all work. Only the drafter artifact needs to change. Swapping in a different drafter `.mlmodelc` and (if I/O differs) editing the I/O bridging in `MtpSpeculativeEngine.draftOne` call site is enough.
 5. **Process lesson: validate the artifact before reimplementing.** For any future "extract Google's X and plug it into our pipeline" work, run the raw extracted artifact end-to-end against our actual target on Mac as **the first test**, not the last. One hour of `test_mtp_tflite_acceptance.py`-style probing would have flagged this path as dead before a single day of Swift work.
 
 ---
 
-## 9. Go/no-go gate status (from original task)
+## 9. Go/no-go gate status
 
 | Result | Action |
 |---|---|
 | acc0 ≥ 50 %, tok/s ≥ 40 @ 2K | Primary speculation, merge. |
 | acc0 30–50 % | Needs tuning. |
-| **acc0 < 30 %** | **Fall back to EAGLE-3 retrain.** ← **we are here** |
+| **acc0 < 30 %** | **Fall back to EAGLE-3 retrain.** ← **this result** |
 
-**acc0 = 0 %. No speedup over baseline.** Proceed to fallback per the gate.
+**acc0 = 0 %. No speedup over baseline.**

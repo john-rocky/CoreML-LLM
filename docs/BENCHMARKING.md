@@ -100,9 +100,6 @@ document-sharing entitlements).
 - `thermalTrajectory` — array of `ThermalSample(t, state, batteryLevel)`
   at 30-second intervals.
 
-For the methodology, metric tiers, and head-to-head protocol against
-other engines, see [POWER_BENCHMARK_PLAN.md](POWER_BENCHMARK_PLAN.md).
-
 ## Energy (`J/tok`) — legacy derivation
 
 The ~0.07 J/tok figure in `docs/RESEARCH.md` is **derived**, not directly measured:

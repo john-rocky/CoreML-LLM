@@ -1,8 +1,8 @@
-# Baseline speed audit — non-speculative decode (Track F)
+# Baseline speed audit — non-speculative decode
 
-Date: 2026-04-15. Branch: `docs/baseline-speed-audit`.
+Date: 2026-04-15.
 Scope: where a single decode step spends time when speculative drafters
-are OFF. Motivates the C0-failure pivot choice.
+are OFF.
 
 ## TL;DR
 
@@ -13,24 +13,24 @@ are OFF. Motivates the C0-failure pivot choice.
   that sequential chain is the wall-clock. No single chunk is a big
   lever on its own (30 % off c4 buys only +1.9 tok/s).
 - **Top 2 candidates, ranked by gain / effort**:
-  1. **Staged chunk pipelining (Phase D1)** — overlap c_k decode of
+  1. **Staged chunk pipelining** — overlap c_k decode of
      step *t* with c_{k+1} decode of step *t-1*. Upper bound ≈ total /
      max(c_i) ≈ 51.7 / 16.3 ≈ **3.2×** (aspirational). Realistic 1.5–
      2.0× because MLMultiArray handoff + ANE serialisation cut into
      overlap. Effort: multi-day Swift; high payoff.
-  2. **GPU prefill via MLX-Swift (Phase 5 item 27)** — TTFT-only win.
+  2. **GPU prefill via MLX-Swift** — TTFT-only win.
      Does not touch the decode numbers in this audit; kept as #2 because
      the audit confirms decode has no easy single-chunk lever, so UX
      gains (TTFT) are the next-best non-speculative win.
-- Recommendation if C0 fails: **prototype staged pipelining first**.
-  KV direct-write stays blocked on the same verify-chunk numerics as
-  C0, so it is not a C0-independent pivot.
+- Recommendation if the `verify_qK` numerical fix fails: **prototype
+  staged pipelining first**. KV direct-write is blocked on the same
+  verify-chunk numerics, so it is not an independent alternative.
 
 ## Methodology
 
 - Host: Mac Studio (macOS 25.0.0). Drafters default OFF. Release build
   of `coreml-llm-smoke`, 100 max tokens per prompt.
-- Model: `~/Downloads/coreml-llm-artifacts/staging-2k-fast-prefill/gemma4-e2b`.
+- Model: `<work>/staging-2k-fast-prefill/gemma4-e2b`.
 - Prompts: one from each category in `Sources/accept-rate-bench/Prompts.swift`
   — `chat-define-transformer`, `code-complete-sum`,
   `qa-where-is-swift`, `sum-para-ane`.
@@ -39,13 +39,11 @@ are OFF. Motivates the C0-failure pivot choice.
   cumulative running average since step 1; the final line in each log
   is the authoritative per-run mean. No code was modified for this
   audit.
-- Logs: `/tmp/baseline-audit/{chat,code,qa,summary}.log`. Aggregated
-  numbers in `/tmp/baseline-audit/summary.txt`.
 
 ### Caveat on absolute tok/s
 
 Measured tok/s averages 19.3 on Mac Studio — below the 32 tok/s iPhone
-17 Pro reference in `MOBILE_2K_COMPETITIVE_PLAN.md`. The 17 Pro number
+17 Pro reference. The 17 Pro number
 is the target-hardware baseline; Mac Studio is just a profiling rig.
 The per-chunk **shape** is what this audit relies on, and that shape
 is architecture-stable (same 4-chunk graph, same ANE compute plan).
@@ -91,46 +89,40 @@ Simple arithmetic: reduce one chunk by 30 %, hold the others constant.
 Take-aways:
 - Single-chunk micro-optimisation wins are small. A 30 % c4 speed-up
   (e.g. better output-projection layout) is worth ≈ +10 %. Not
-  worthless, but not path-to-56.
+  worthless, but not enough to reach 56 tok/s.
 - The only decode-side lever with a realistic 1.5×+ ceiling is
   **overlap** of the sequential chain — i.e. staged pipelining.
 
-## Recommendation (C0-failure pivot)
+## Recommendation (if the `verify_qK` numerical fix fails)
 
 Rank (gain × 1 / cost):
 
-1. **Staged chunk pipelining (Phase D1)**. Keeps correctness (same
+1. **Staged chunk pipelining**. Keeps correctness (same
    chunk math, different dispatch order), independent of the verify-
-   chunk numerics that block C0 and KV direct-write. Realistic gain
+   chunk numerics that block KV direct-write. Realistic gain
    1.5–2.0× tok/s; effort multi-day Swift + correctness harness.
-2. **GPU prefill via MLX-Swift (Phase 5 item 27)**. Does not help the
+2. **GPU prefill via MLX-Swift**. Does not help the
    decode numbers in this audit, but delivers the second-best UX win
-   (TTFT 13 s → 5 s on 8K, per `PRIORITY_ROADMAP.md`). Cheaper than
+   (TTFT 13 s → 5 s on 8K). Cheaper than
    staged pipelining (1–2 days) but tok/s-neutral on decode.
-3. KV direct-write: **not** a C0-independent pivot. The verify-chunk
+3. KV direct-write: **not** an independent alternative. The verify-chunk
    parity failure in `PHASE_B_V4_CHAIN_FINDINGS.md` also gates this
-   path; picking it up pre-C0 would repeat C0's investigation.
+   path; picking it up first would repeat the same investigation.
 4. Per-chunk micro-opts (c4 output projection, SDPA fusion retry):
-   small and reconversion-bound. Keep on deck but not a pivot.
+   small and reconversion-bound.
 
 ### One concrete follow-up
 
-Land a **pipelining feasibility spike**: in a scratch branch, rewrite
+A **pipelining feasibility spike**: rewrite
 `predictStep` as a 2-stage pipeline (produce step *t*'s c1 output
 while the previous step's c2..c4 finish; commit the previous step
 after c4). Measure the achieved overlap in `[Profile]` (c1 shadow vs
 the c2..c4 tail). Target: ≥ 30 % wall-clock reduction on the same
-four prompts before investing in a full 4-stage pipeline. Deliver as
-a dedicated PR; no docs reshuffle needed.
+four prompts before investing in a full 4-stage pipeline.
 
 ## Related
 
-- `docs/PHASE_B_DECISION.md` §"What this means for the 56 tok/s target"
-  — the fork this audit serves.
-- `docs/PRIORITY_ROADMAP.md` Phase 5 item 27 (GPU prefill), Phase D1
-  (staged chunk pipelining in HANDOFF).
 - `Sources/CoreMLLLM/ChunkedEngine.swift` L508–L522 — `[Profile]` line
   definition.
-- Raw data: `/tmp/baseline-audit/*.log`, `/tmp/baseline-audit/summary.txt`
-  (not committed — regenerate with `swift build -c release --product
-  coreml-llm-smoke` and the commands in §Methodology).
+- Raw data is not in the repository. Regenerate it with `swift build -c
+  release --product coreml-llm-smoke` and the setup in §Methodology.

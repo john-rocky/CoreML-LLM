@@ -199,18 +199,18 @@ rewrite the field to ``PreTrainedTokenizerFast``; the underlying
 
 ```bash
 # 1. Convert (one-time, ~5 minutes)
-./.venv-ss/bin/python conversion/convert.py \
+python conversion/convert.py \
     --model lfm2.5-350m --context-length 2048 --quantize none \
     --output ./output/lfm2.5-350m-fp16
 
 # 2. Verify HF parity (top-1 token match for 5 prompt steps)
-./.venv-ss/bin/python conversion/test_lfm2_parity.py
+python conversion/test_lfm2_parity.py
 
 # 3. Mac decode bench (CPU / GPU / ANE comparison)
-./.venv-ss/bin/python conversion/bench_lfm2_mac.py
+python conversion/bench_lfm2_mac.py
 
 # 4. Build the iPhone sideload bundle
-./.venv-ss/bin/python conversion/build_lfm2_bundle.py \
+python conversion/build_lfm2_bundle.py \
     --model-path ./output/lfm2.5-350m/hf_model \
     --source-mlpackage ./output/lfm2.5-350m-fp16/model.mlpackage
 

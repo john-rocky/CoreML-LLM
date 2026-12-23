@@ -41,10 +41,11 @@ accounts for most of the 3–9× gap PHASE_B reported.
 
 At temp=0, target's argmax at position P+1 depends on `verifyTokens[0]`
 and past KV cache only — slots 1..K-1 should be irrelevant for
-argmax[0]. `SESSION_STATE.md` gotcha #3 formalised this and argued that
-chain-accept (at temp=0) is identical across oracle replay and live.
+argmax[0]. This was the basis for arguing that chain-accept (at temp=0)
+is identical across oracle replay and live.
 
-v4 empirically refutes that at the fp16 level. With drafter proposals
+v4 empirically refutes that at the fp16 level (the argument holds in exact
+arithmetic only). With drafter proposals
 in slots 1..K-1, target's verify_qK argmax chain drifts noticeably from
 the zero-padded chain — enough that prompt-lookup drafters (which need
 byte-exact n-gram matches against prior history) lose almost all their
@@ -55,11 +56,11 @@ Mechanism is unconfirmed but most likely the batched multi-function
 that depend on all K input tokens jointly. At temp=0 the tiny logit
 drift can flip argmax on marginal tokens, compounding over a chain.
 
-This is not "item 11c" (`decode_q1` ↔ `verify_qK` drift); v3 already
+This is not `decode_q1` ↔ `verify_qK` drift; v3 already
 ruled that out as the dominant factor. This is a *within-verify_qK*
 sensitivity to batch content, and it explains the remaining gap.
 
-> **UPDATE 2026-04-15 by PR #72 (Track B approach 3).** The
+> **UPDATE 2026-04-15 by PR #72.** The
 > speculation above — that "the batched multi-function `verify_qK`
 > compute path has fp16 ordering / reduction differences that depend
 > on all K input tokens jointly" — is **refuted**. PR #72 replaced
@@ -79,11 +80,9 @@ sensitivity to batch content, and it explains the remaining gap.
 > a pure `decode_q1` loop would produce. Serial decode reproduces the
 > gap exactly because it writes KV at the same sites the batched path
 > does — just sequenced. See
-> `docs/PHASE_C_TIGHTENING_FINDINGS.md` for the per-category table
-> and `docs/PHASE_B_DECISION.md` §"Phase C gating item" for the
-> resulting C0 candidate-list update (fp32 upcast / accumulation-order
-> are dead; output-space tolerance and verify-protocol redesign
-> remain).
+> `docs/PHASE_C_TIGHTENING_FINDINGS.md` for the per-category table.
+> Among candidate fixes, fp32 upcast / accumulation-order are dead;
+> output-space tolerance and verify-protocol redesign remain.
 
 ---
 
@@ -155,7 +154,7 @@ live-equivalent numbers:
    chunks are re-quantised / re-exported with tighter numerics
    to reduce the batched-argmax sensitivity, speculative decoding
    under the current target is inherently capped. **Most likely
-   right answer; filed as follow-up item.**
+   right answer.**
 
 ---
 
@@ -205,6 +204,3 @@ swift build -c release --product accept-rate-bench
 - `docs/PHASE_B_LIVE_ACCEPT_RATE_GAP.md` — original live-gap finding
   and the three candidate next steps (1 and 3 now have v4-grounded
   verdicts).
-- `docs/SESSION_STATE.md` §"Gotchas" item 3 — the chain-accept
-  equivalence argument. **Empirically contradicted by v4** at the
-  fp16 level; the argument holds in exact arithmetic only.

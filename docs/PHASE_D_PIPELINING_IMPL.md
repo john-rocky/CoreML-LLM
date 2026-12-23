@@ -6,16 +6,15 @@ kernel overlap (factor 0.87–0.99) between ANE and GPU drivers.
 
 ## TL;DR
 
-**STOP condition hit.** The implemented pipelined decode path (chunk3 async on
+**Negative result.** The implemented pipelined decode path (chunk3 async on
 .cpuAndGPU via a dedicated `DispatchQueue`, main thread awaiting before c4)
 **regresses tok/s by ~24% on every category** — identical to PR #77's measured
 regression — because the Gemma-4 chunk graph has **no within-step overlap
-opportunity** that this pipelining pattern can exploit. Per the task's
-guardrail ("If the overlap fails to produce ≥ +15% tok/s on any prompt, STOP
-and report."), this PR is filed as a negative result with the plumbing wired
+opportunity** that this pipelining pattern can exploit. The bar was ≥ +15%
+tok/s; this PR is filed as a negative result with the plumbing wired
 up so a future structural redesign can reuse it.
 
-Default OFF on main (per merge discipline). No production caller sees any
+Default OFF on main. No production caller sees any
 change until they set `CHUNK_PIPELINE_ENABLED=1`.
 
 ## Measured results (Mac Studio, 128-token decode, drafters OFF)
@@ -59,7 +58,7 @@ run in parallel. **That requires c4 NOT to depend on c3's h3, which is not
 true in the current model.** No within-step parallelism is possible without a
 model-topology change.
 
-### What the 2-stage pipeline in the task description would require
+### What a 2-stage pipeline would require
 
 - **Decoupled c4**: c4 would need to take `h2` (hidden after layer 14) and the
   layer-15+ hidden directly, re-computing layers 25-34 independent of c3's
@@ -70,7 +69,7 @@ model-topology change.
 - **Cross-step lookahead**: run c3@N and c1/c2@N+1 concurrently. Requires
   token@N which comes from c4@N which requires c3@N — circular.
 
-None are low-hanging fruit; none fit the "net-added Swift ≤ 200 lines" budget.
+None are low-hanging fruit.
 
 ## Design (as implemented)
 
@@ -101,7 +100,7 @@ then joins. Net: pure regression matching the c3-GPU deficit.
 ## Correctness verification (protocol for future attempts)
 
 ```bash
-MODEL=~/Downloads/coreml-llm-artifacts/staging-2k-fast-prefill/gemma4-e2b
+MODEL="<work>/coreml-llm-artifacts/staging-2k-fast-prefill/gemma4-e2b"
 for cat in chat code qa summary; do
   PROMPT=...   # per category
   DUMP_TOKEN_IDS=/tmp/base_${cat}.txt \
@@ -116,14 +115,14 @@ done
 sensitivity, not a sync bug — prompts that produce cleaner logits stay
 identical for 127 tokens).
 
-## Merge discipline
+## Opt-in behaviour
 
 - `chunkPipeliningEnabled` reports the engine's loaded state but cannot toggle
   it post-load (the flag must be set via `CHUNK_PIPELINE_ENABLED` env before
   `CoreMLLLM.load` because it changes compute unit on model instantiation).
 - Default OFF on main. Matches `drafterUnionEnabled` pattern — production
   callers opt in only after on-device validation.
-- Do **not** merge as the production decode path. Keep as plumbing-only so a
+- This is **not** the production decode path. It is plumbing-only so a
   future structural fix (decoupled c4, speculative h3, or conversion-side
   re-chunking) can ship without reinventing the dispatch scaffolding.
 
@@ -151,7 +150,7 @@ identical for 127 tokens).
 
 Net diff ≈ 110 lines Swift + this doc.
 
-## Next steps (if anyone picks this up)
+## Possible structural fixes
 
 Non-speculative decode gains on CoreML/ANE+GPU are bottlenecked by the
 serial-chunk topology, not by dispatch or driver boundaries. The three viable
@@ -160,12 +159,11 @@ structural fixes, roughly in increasing cost:
 1. **Re-chunk** so c3/c4 can compute independent sub-streams of a residual
    split (conversion-side, needs a parallel residual path in the model). ~1 week.
 2. **Speculative c4 with predicted h3** (research project, ~1 month).
-3. **Full MLX-Swift port** (previously rejected in
-   `rejected_approaches.md`; unchanged by this result).
+3. **Full MLX-Swift port.**
 
-Alternatively, concede the ~33 tok/s ceiling and focus remaining effort on
-speculative decode (MTP / Union) where the accept-rate headroom is the
-governing factor, not the per-step compute budget.
+Without them the ceiling is ~33 tok/s. In speculative decode (MTP / Union)
+the accept-rate headroom is the governing factor, not the per-step compute
+budget.
 
 ## Related
 

@@ -87,8 +87,7 @@ $PY conversion/build_gemma4_e2b_stateful_3chunks.py \
     --ctx 2048 --nbits 4
 ```
 
-`/tmp/ct_build_venv` is the pinned env for all `conversion/` scripts on
-this machine until coremltools 9.1 (or newer) ships a wheel that bundles
+Use `/tmp/ct_build_venv` for all `conversion/` scripts until coremltools 9.1 (or newer) ships a wheel that bundles
 the dylibs alongside the .so files for macOS 26.
 
 ## Why the symptom is silent

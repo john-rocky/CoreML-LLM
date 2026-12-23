@@ -635,7 +635,7 @@ run K+1 tokens through the full pipeline. After verification:
 2. Extract `activations` at the last accepted position for carry state
 3. Done. Stale KV entries are masked out.
 
-**Reference:** `EAGLE3_INTEGRATION_STATE.md` §Blockers — Blocker 2 ("commit re-runs
+Blocker 2 ("commit re-runs
 decode per accepted token") is no longer a blocker. The verify pass already writes
 all needed KV.
 

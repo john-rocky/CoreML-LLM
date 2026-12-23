@@ -19,7 +19,7 @@
 #     (sidecars)
 #
 # Push to iPhone:
-#   DEVICE=A6F3E849-1947-5202-9AD1-9C881CA58EEF
+#   DEVICE=<device id from: xcrun devicectl list devices>
 #   xcrun devicectl device copy to --device $DEVICE \
 #     --domain-type appDataContainer \
 #     --domain-identifier com.example.CoreMLLLMChat \
@@ -96,7 +96,7 @@ du -sh "$OUT_BASE"/*/
 echo ""
 echo "Push commands:"
 echo ""
-echo "  DEVICE=A6F3E849-1947-5202-9AD1-9C881CA58EEF"
+echo "  DEVICE=<device id from: xcrun devicectl list devices>"
 echo "  for variant in conv linear; do"
 echo "    case \$variant in"
 echo "      conv)   dst=gemma4-e2b-stateful ;;"

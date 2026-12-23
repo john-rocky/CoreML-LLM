@@ -24,13 +24,6 @@ Mac Studio M4, coremltools 9.0, ANE-only at runtime (`compute_units=CPU_AND_NE`)
 | Mixed: INT8 attn (q/k/v/o) + INT4 MLP | 891 MB | 30.4 | 5.99 % | Paris answered, JP digits-only |
 | Mixed: INT8 MLP (gate/up/down) + INT4 attn | 1,329 MB | 28.3 | 7.81 % | starts valid JP recipe ("もちろんです！…ステップ1") then drifts EN |
 
-Bundle artifacts (kept on Mac for follow-up):
-- `/tmp/qwen3vl-int4-g32-build/_fp16_intermediate/` — fp16 reference chunks (3.2 GB)
-- `/tmp/qwen3vl-int8-pertensor/` — INT8 baseline (2.2 GB)
-- `/tmp/qwen3vl-int6-g32/` — **the winner** (1.8 GB total inc. embed)
-
-JSONs: `/tmp/qwen3vl-int4-g32-build/bench_int6.json` (the 4-bundle final), plus `bench_g16.json`, `bench_g8.json`, `bench_lin.json`, `bench_mixed.json` for the failed paths.
-
 ---
 
 ## What "broken" looks like (vs what works)
@@ -84,7 +77,7 @@ This was not predictable from Gemma 4's success at INT4 g=32. The recipe is mode
 
 ---
 
-## Untried levers (priority order if revisited)
+## Untried levers
 
 1. **Calibration-aware palettization via `coremltools.optimize.torch`** (GPTQ/AWQ at the PyTorch level, then re-export). Gemma 4's W4A8 attempt died on activation quant, not weight quant — so weight-only AWQ for Qwen3-VL is still open. Would need PyTorch-level fine-tune pipeline.
 2. **INT4 + `enable_per_channel_scale=True` patched for macOS 26**. The `mps.dequantize` op shape error happens at ANE compile/load — coremltools 9.0 emits an unsupported tensor layout. Either upgrade to a fixed coremltools / iOS, or hand-patch the MIL output. Could unlock real INT4.
@@ -106,7 +99,7 @@ Branch `research/qwen3vl-2b-int4-g32` adds:
 Reproduction of the winning path:
 
 ```bash
-PY=/Users/USER/.venv-coreml-llm-py312/bin/python
+PY=python
 
 # 1. Build fp16 once (~15 min on Mac Studio M4) — same as the existing builder.
 $PY conversion/build_qwen3_vl_2b_stateful_chunks.py \
@@ -131,13 +124,6 @@ $PY conversion/bench_qwen3vl_stateful_quant.py \
 
 ---
 
-## Decision
+## Not checked
 
-**Adopt INT6 g=32 per_grouped_channel as the new Qwen3-VL 2B stateful operating point**, replacing INT8 per_tensor. Need:
-
-1. Generalize the `--granularity / --nbits` flags into the production `build_qwen3_vl_2b_stateful_chunks.py` defaults.
-2. Iphone 17 Pro validation: confirm INT6 chunks load on iPhone ANE (palette-LUT path is ANE-supported on iOS 18, but need to verify decode tok/s and visual quality on a real photo).
-3. New HF artefact: `mlboydaisuke/qwen3-vl-2b-stateful-int6-coreml` (or replace the existing INT8 repo).
-4. README + picker bundle URL update.
-
-These are out of scope for this Mac probe.
+Not validated on iPhone 17 Pro: whether the INT6 chunks load on iPhone ANE (the palette-LUT path is ANE-supported on iOS 18), decode tok/s, and visual quality on a real photo.

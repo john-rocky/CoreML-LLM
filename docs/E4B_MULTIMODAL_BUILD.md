@@ -47,7 +47,7 @@ Engine class `Sources/CoreMLLLM/Gemma4StatefulMultimodalEngine.swift` builds and
 Run on Mac with a working `coremltools 9.0` venv. macOS 26 needs the source-built wheel (see `docs/MACOS_26_BUILD_ENV.md`).
 
 ```bash
-PY=/tmp/ct_build_venv/bin/python
+PY=python
 HF_DIR=/path/to/gemma4-e4b/hf_model     # local clone of google/gemma-4-E4B-it
 ROOT=$(pwd)
 
@@ -59,7 +59,7 @@ $PY conversion/build_gemma4_3way.py \
 
 # 2. Vision encoder (ANE-targeted, square 48×48 grid → 256 soft tokens at LM hidden 2560).
 mkdir -p /tmp/gemma4-e4b-vision-ane
-$PY ../CoreML-LLM/conversion/convert_gemma4_multimodal.py \
+$PY conversion/convert_gemma4_multimodal.py \
     --model-path "$HF_DIR" \
     --output /tmp/gemma4-e4b-vision-ane \
     --quantize int4 \
@@ -67,7 +67,7 @@ $PY ../CoreML-LLM/conversion/convert_gemma4_multimodal.py \
 
 # 3. Audio encoder (Conformer + Swift projection sidecars).
 mkdir -p /tmp/gemma4-e4b-audio
-$PY ../CoreML-LLM/conversion/convert_audio.py \
+$PY conversion/convert_audio.py \
     --model-path "$HF_DIR" \
     --output /tmp/gemma4-e4b-audio \
     --quantize int4

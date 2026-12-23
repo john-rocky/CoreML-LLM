@@ -1,4 +1,4 @@
-# EAGLE-3 `e_next` Embed Parity — Track 7
+# EAGLE-3 `e_next` Embed Parity
 
 **Date:** 2026-04-20
 **Question:** Does the trainer's `e_next` (fp16 lm_head lookup) match the
@@ -67,7 +67,7 @@ bits of per-row precision on a tensor that is itself fp16 (≈10-bit
 mantissa). Residual error is int8 round-off on small entries, which
 cancels on the L2 norm and contributes negligibly to cosine similarity.
 
-### Where to look next (Track 7 follow-ups)
+### Where to look next
 
 Given this result, the train↔inference drift investigation should move on:
 
@@ -84,12 +84,12 @@ Given this result, the train↔inference drift investigation should move on:
 
 ```bash
 python conversion/diagnose_embed_parity.py \
-  --int8   ~/Downloads/gemma4-e2b-eagle3-sideload/embed_tokens_q8.bin \
-  --scales ~/Downloads/gemma4-e2b-eagle3-sideload/embed_tokens_scales.bin \
-  --fp16   ~/Downloads/lm_head_weight.bin \
+  --int8   <work>/gemma4-e2b-eagle3-sideload/embed_tokens_q8.bin \
+  --scales <work>/gemma4-e2b-eagle3-sideload/embed_tokens_scales.bin \
+  --fp16   <work>/lm_head_weight.bin \
   --n-sample 10000 --seed 0
 ```
 
 Uses only the on-disk sideload assets and the existing fp16
-`lm_head_weight.bin` dump (~/Downloads/lm_head_weight.bin, 805 MB,
+`lm_head_weight.bin` dump (<work>/lm_head_weight.bin, 805 MB,
 (262144, 1536) fp16). No HF download required.

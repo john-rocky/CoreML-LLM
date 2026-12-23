@@ -1,8 +1,7 @@
-# Surviving hypotheses — post full-docs audit + 5-agent research sweep
+# Surviving hypotheses — post full-docs audit + research sweep
 
 **Date:** 2026-04-16
-**Basis:** All 44 docs read, cross-referenced against 5 parallel research
-agents covering LiteRT-LM source, llama.cpp/ANEMLL/MLX, 30+ papers
+**Basis:** The project docs, cross-referenced against LiteRT-LM source, llama.cpp/ANEMLL/MLX, 30+ papers
 (2025-2026), Apple WWDC/coremltools, and codebase chunk architecture.
 
 ---
@@ -34,8 +33,7 @@ in speculative and is overwritten next cycle.
 
 ### Why existing docs don't cover this
 
-All docs (PHASE_B_DECISION, PHASE_C_TIGHTENING, NEXT_SESSION_C0) frame
-the fix as either:
+The earlier docs frame the fix as either:
 - (a) Output-space tolerance — tested, insufficient
 - (b) Delayed KV write-through — "multi-week redesign" of verify chunks
 
@@ -159,7 +157,7 @@ is 1-2 days conversion + bench. If it fails, we lose nothing.
 
 ---
 
-## Hypothesis A1: GPU prefill (item 27)
+## Hypothesis A1: GPU prefill
 
 **Status:** CONFIRMED viable by multiple papers. iPhone measurement pending.
 
@@ -319,7 +317,7 @@ Total: ~7-10 days if the monolithic model compiles.
 
 - PR #75 "ANE serialises submissions" — irrelevant. This is ANE+GPU,
   not ANE+ANE.
-- PHASE_B_DECISION "verify-chunk write-through" — assumes ANE verify.
+- "verify-chunk write-through" — assumes ANE verify.
   GPU verify is a different execution path.
 - Mirror SD "blocked by 11c + ANE serialisation" — Mirror SD puts
   the DRAFTER on GPU and verify on ANE. This is the REVERSE: decode
@@ -360,9 +358,7 @@ as a standalone hypothesis.
 | 5 | **S0 GPU verify** | 7-10 days | 62-88 tok/s | 88 tok/s |
 | 6 | **B2 SDPA re-test** | 1 day | +5-10% | ~34 tok/s |
 
-S0 (GPU verify) is now the highest-ceiling item. Items 1-3 are quick
-wins to ship immediately. S2 is a stepping stone. S0 is the moon shot
-that could decisively beat LiteRT-LM.
+S0 (GPU verify) is now the highest-ceiling item.
 
 ---
 

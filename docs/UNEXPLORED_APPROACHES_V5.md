@@ -1,6 +1,6 @@
-# Unexplored Approaches — Round 5 (MTP & new speculation families)
+# Unexplored Approaches: MTP & new speculation families
 
-Nine techniques surfaced via external review (2026-04-13) that are **not
+Nine techniques (2026-04-13) that are **not
 documented anywhere** in `SPEED_8K.md`, `ALTERNATIVE_APPROACHES.md`,
 `UNEXPLORED_APPROACHES.md` (V1–V3), `FUNDAMENTAL_UNTRIED.md`, or
 `EAGLE3_DEPLOY.md`.
@@ -411,7 +411,7 @@ the trie and generates candidates in parallel via Jacobi iteration.
 2. **§7 DISCO** (~1 day). Free gain on any speculative method. Implement
    as soon as any speculation ships.
 
-### Next sprint (if MTP heads not found in LiteRT)
+### If MTP heads are not found in LiteRT
 3. **§1 Path B: train post-hoc MTP heads** (~4 days). More promising than
    continuing EAGLE-3 given ANE memory constraints.
 4. **§6 Cross-vocab SD with Qwen 0.5B** (~4 days). Zero-training alternative
@@ -434,7 +434,7 @@ the trie and generates candidates in parallel via Jacobi iteration.
 
 | Item | Current status | Change |
 |------|---------------|--------|
-| EAGLE-3 (in training) | High priority | **Re-evaluate**: if MTP heads are viable, EAGLE-3 becomes the fallback, not the primary speculation method |
+| EAGLE-3 | High priority | **Re-evaluate**: if MTP heads are viable, EAGLE-3 becomes the fallback, not the primary speculation method |
 | LayerSkip (`FUNDAMENTAL_UNTRIED` §4) | Planned | **Complementary**: Draft & Verify (§3) is the training-free version of the same idea |
 | SuffixDecoding (`FUNDAMENTAL_UNTRIED` §1) | Planned | **Unchanged**: retrieval-based, composes with all learned methods |
 | Q=K verifier (V2 §G1) | Prerequisite | **Unchanged**: still needed by every speculative method |

@@ -3,21 +3,21 @@
 **Status:** 2026-04-15. Full pipeline (train → convert → deploy) completed. **iPhone 17 Pro result: Path C is net negative vs baseline — ~16 tok/s vs 31 tok/s baseline, with subtle output drift.** Shelved.
 
 > **Correction 2026-04-15 late (post-PR #62).** The original TL;DR
-> below blamed item 11c (K=3 vs K=1 fp16 drift) as the root cause.
+> below blamed K=3 vs K=1 fp16 drift as the root cause.
 > PR #62 invalidated that diagnosis: Mac reproduction via
 > `coreml-llm-smoke UNION_TRIP=1` shows the same live-vs-bench
 > accept-rate gap on Mac (cpuAndGPU, no ANE), so the regression is
 > primarily bench methodology over-claim, not ANE fp16 drift. The
 > "77 % acceptance break-even" arithmetic holds but requires live-
-> equivalent accept-rate measurement (task #2) to decide whether
+> equivalent accept-rate measurement to decide whether
 > *any* drafter on this target can clear it.
 >
 > Path C remains shelved, but for a different reason: the measured
-> acc0=17 % live is below the break-even, and closing 11c alone will
-> not change the live-vs-corpus gap. See
+> acc0=17 % live is below the break-even, and closing the K=3 vs K=1 drift
+> alone will not change the live-vs-corpus gap. See
 > `docs/PHASE_B_LIVE_ACCEPT_RATE_GAP.md` for the corrected framing.
 
-**TL;DR.** We self-trained DeepSeek V3-style K=2 sequential MTP modules against our own frozen Gemma 4 E2B trunk (no LiteRT dependency), fixed three structural bugs via Mac-first verification, confirmed end-to-end numerical equivalence between PyTorch and CoreML, and deployed. On iPhone 17 Pro with coherent English prompts we measured ~16.3 tok/s at acc0=17 % — **about half of the 31 tok/s baseline**. The drafter is numerically correct; ~~the gap is driven by the same target-side fp16 divergence between `verify_qK` and `decode_q1` chunks that was surfaced in PR #54 and filed as PRIORITY_ROADMAP item 11c. With item 11c unresolved, **no self-trained drafter can break even on this target**~~ Updated post-PR #62: the gap is dominated by the live-vs-oracle accept-rate delta, not verify-chunk fp16 drift. **Recommendation: park Path C, resume Phase B starting at task #2 (target-argmax bench rebuild).**
+**TL;DR.** We self-trained DeepSeek V3-style K=2 sequential MTP modules against our own frozen Gemma 4 E2B trunk (no LiteRT dependency), fixed three structural bugs via Mac-first verification, confirmed end-to-end numerical equivalence between PyTorch and CoreML, and deployed. On iPhone 17 Pro with coherent English prompts we measured ~16.3 tok/s at acc0=17 % — **about half of the 31 tok/s baseline**. The drafter is numerically correct; ~~the gap is driven by the same target-side fp16 divergence between `verify_qK` and `decode_q1` chunks that was surfaced in PR #54. With that drift unresolved, **no self-trained drafter can break even on this target**~~ Updated post-PR #62: the gap is dominated by the live-vs-oracle accept-rate delta, not verify-chunk fp16 drift.
 
 Branch of record: `feature/mtp-speculative-v1`. Final commits: `f5bbac0`, `881500c`, `ad0dc91`. All Mac-side tooling that caught the bugs is in `conversion/train_mtp_modules/`.
 
@@ -100,8 +100,6 @@ The pipeline now includes three such harnesses, listed here so future MTP work d
 - `verify_coreml_equiv.py` — PT MtpModuleANE vs the converted mlpackage on identical random inputs. Asserts `hidden_out` max-abs-diff < 0.2, argmax match. Catches conversion-side numerical drift and op-composition bugs (e.g. §2.3).
 - Forward-hook parity check in `precompute.py` — the hidden-state capture is now at the layer chunk 4 actually returns, not a guessed-by-name tuple index.
 
-Add any future equivalent harness under `conversion/train_mtp_modules/` and document it here.
-
 ---
 
 ## 3. Mac-side end-to-end result
@@ -146,7 +144,7 @@ This is not a correctness bug in Path C — the main model is running the same w
 
 For most inputs the drift is below the argmax-flipping threshold. For some — in our test, Japanese character continuations after "こんにちは！" — the top-1 margin is narrow enough that the drift flips argmax. Once the KV history contains a token the pure-decode path would never have emitted, subsequent positions compound the divergence.
 
-This is the phenomenon filed in `PRIORITY_ROADMAP.md` as **item 11c — Verify-chunk numerical alignment (K=3 ↔ K=1)**. Path C is an independent confirmation of it, from a different drafter (not Qwen cross-vocab, not Path A), with a clean Mac equivalence test on the drafter itself. **The drift is in the target's chunks, not in any drafter we've tried.**
+This is a **verify-chunk numerical alignment (K=3 ↔ K=1)** problem, called verify drift below. Path C is an independent confirmation of it, from a different drafter (not Qwen cross-vocab, not Path A), with a clean Mac equivalence test on the drafter itself. **The drift is in the target's chunks, not in any drafter we've tried.**
 
 ### 4.1 Speed math: why any Path-C-like drafter is net negative today
 
@@ -182,35 +180,34 @@ Break-even acceptance (K=2):
 
 To beat baseline we need **~77 % acceptance per module**. Our training landed at 38 % val acc; on-device acc0 ran 9–17 % (quality-drift loop eats some of the gap). No amount of more data pushes 38 % to 77 % for an 80 M-param drafter at this capacity tier — that regime is "bigger drafter + more data + more epochs", a multi-week investment with heavy diminishing returns.
 
-Closing item 11c, by contrast, attacks the multiplier directly. If verify chunks can be made to dispatch closer to `K × decode` wall-clock (currently they land at ~2× instead of ~3× — the K=3 batching already saves some, but dispatch overhead dominates), the break-even acceptance drops fast and existing acc rates become useful.
+Closing the verify drift, by contrast, attacks the multiplier directly. If verify chunks can be made to dispatch closer to `K × decode` wall-clock (currently they land at ~2× instead of ~3× — the K=3 batching already saves some, but dispatch overhead dominates), the break-even acceptance drops fast and existing acc rates become useful.
 
 ---
 
 ## 5. Shelving decision
 
-**Status:** Path C is shelved. `feature/mtp-speculative-v1` stays on origin as a reference branch; the fix commits (`f5bbac0`, `881500c`, `ad0dc91`) and the Mac-side verification scripts are the lasting artifact. No docs-only PRs already open reference it by handle beyond this file and the cross-links below.
+**Status:** Path C is shelved. `feature/mtp-speculative-v1` stays on origin as a reference branch; the fix commits (`f5bbac0`, `881500c`, `ad0dc91`) and the Mac-side verification scripts are the lasting artifact.
 
 Rationale:
 
 - Path C is not blocked by a bug in our drafter, training, or conversion. The drafter is correct. The deployment is correct.
-- The blocker is item 11c — target-side numerical drift between `decode_q1` and `verify_qK`. That is load-bearing for **every** speculative drafter on this target (Path A, Path C, Qwen cross-vocab, prompt-lookup, future EAGLE-3). Training a third or fourth drafter doesn't help.
-- The main line of work (Phase B DrafterUnion, see `SESSION_STATE.md` and `MAC_FIRST_EXECUTION_PLAN.md`) is independent of Path C's outcome. Nothing there depends on whether Path C ships.
+- The blocker is verify drift — target-side numerical drift between `decode_q1` and `verify_qK`. That is load-bearing for **every** speculative drafter on this target (Path A, Path C, Qwen cross-vocab, prompt-lookup, future EAGLE-3). Training a third or fourth drafter doesn't help.
 - `mtpEnabled` remains `true` as a default — Path A's code path is dormant (no drafter on the iPhone bundle) and Path C's `MtpModuleStackEngine` only auto-activates if both `mtp_module_*.mlmodelc` files are on the device, which the current shipped bundle does not carry. No user-visible surface area changes from this decision.
 
 ### 5.1 Re-open criteria
 
 Any of the following unlocks re-opening Path C:
 
-1. **Item 11c closes** with a concrete reduction in verify multiplier (e.g. ~1.3× decode). At 1.3× break-even, our existing 38 % trained acc clears and Path C becomes net-positive without retraining.
-2. **Drafter capacity grows to where acc_0 consistently exceeds ~65 %** on this target. Requires bigger modules (multi-layer, multi-hundred-M params) and a training corpus closer to 100 M tokens. Would need separate justification vs DrafterUnion's measured gains.
-3. **A different acceleration path becomes attractive for Path C specifically** — e.g. running drafters on GPU while ANE runs verify concurrently (Phase C's Mirror SD, `docs/MAC_FIRST_EXECUTION_PLAN.md`). Path C's drafters are small and fp16, plausibly fast on GPU; if GPU dispatch hides the drafter cost entirely, break-even math shifts.
+1. **The verify drift closes** with a concrete reduction in verify multiplier (e.g. ~1.3× decode). At 1.3× break-even, our existing 38 % trained acc clears and Path C becomes net-positive without retraining.
+2. **Drafter capacity grows to where acc_0 consistently exceeds ~65 %** on this target. Requires bigger modules (multi-layer, multi-hundred-M params) and a training corpus closer to 100 M tokens.
+3. **A different acceleration path becomes attractive for Path C specifically** — e.g. running drafters on GPU while ANE runs verify concurrently (Mirror SD). Path C's drafters are small and fp16, plausibly fast on GPU; if GPU dispatch hides the drafter cost entirely, break-even math shifts.
 
 ### 5.2 What to keep building on even with Path C shelved
 
 - The Mac-first verification methodology (§2.4). Three harnesses caught three structural bugs in one day. This pattern generalizes — every future drafter trip should open with its own equivalence test before any iPhone build.
 - `precompute.py`'s forward-hook approach to extracting a specific layer's pre-norm output. Applicable to any distillation/speculation training that has to match what a chunked target serves at inference.
 - The DeepSeek V3 MTP indexing in the training code. If someone else wants to train a K>2 drafter later, this is the correct baseline to fork.
-- `scripts/measure_verify_drift.sh` — a reproducible, iPhone-free artefact for investigating item 11c (§7).
+- `scripts/measure_verify_drift.sh` — a reproducible, iPhone-free artefact for investigating the verify drift (§7).
 
 ---
 
@@ -218,9 +215,9 @@ Any of the following unlocks re-opening Path C:
 
 ---
 
-## 7. Item 11c: Mac-side drift measurement harness
+## 7. Verify drift: Mac-side measurement harness
 
-`scripts/measure_verify_drift.sh` runs `MtpMacCheck` twice against the same deploy directory — once with the two `mtp_module_*.mlmodelc` moved aside (so the speculative path is disabled and generation stays on `decode_q1`), and once with them in place (so generation goes through `verify_qK`). The only variable between the two runs is which chunk function produces each position's hidden state. Any token-stream divergence between the two runs is item 11c's drift surfacing on the target's chunks, in isolation from drafter quality.
+`scripts/measure_verify_drift.sh` runs `MtpMacCheck` twice against the same deploy directory — once with the two `mtp_module_*.mlmodelc` moved aside (so the speculative path is disabled and generation stays on `decode_q1`), and once with them in place (so generation goes through `verify_qK`). The only variable between the two runs is which chunk function produces each position's hidden state. Any token-stream divergence between the two runs is the verify drift surfacing on the target's chunks, in isolation from drafter quality.
 
 ### Use
 
@@ -246,12 +243,12 @@ Outputs under `/tmp/verify_drift/`:
 
 Interpretation:
 
-- **English:** no drift. `decode_q1` and `verify_qK` produce the *same* argmax at every position the two paths both emit. The ~55 % tok/s loss is entirely the verify-cycle overhead (~2× decode) relative to the number of accepted drafts; no correctness issue. If item 11c only addressed the overhead multiplier (e.g. reducing per-cycle cost), English workloads would become net-positive at current training acceptance rates.
-- **Japanese:** drift at position 3. By the time the model has emitted "こんにちは", "！", and one more token, the two paths agree; from position 3 onward the speculation path emits "😊" while decode emits "何か" and subsequent positions cascade. Acceptance inflates to 64.3 % because once the main model enters the degenerate "ゅ" loop, every drafter prediction agrees. This is the case that argues item 11c is a **correctness** concern, not purely perf.
+- **English:** no drift. `decode_q1` and `verify_qK` produce the *same* argmax at every position the two paths both emit. The ~55 % tok/s loss is entirely the verify-cycle overhead (~2× decode) relative to the number of accepted drafts; no correctness issue. If a fix only addressed the overhead multiplier (e.g. reducing per-cycle cost), English workloads would become net-positive at current training acceptance rates.
+- **Japanese:** drift at position 3. By the time the model has emitted "こんにちは", "！", and one more token, the two paths agree; from position 3 onward the speculation path emits "😊" while decode emits "何か" and subsequent positions cascade. Acceptance inflates to 64.3 % because once the main model enters the degenerate "ゅ" loop, every drafter prediction agrees. This is the case that argues verify drift is a **correctness** concern, not purely perf.
 
-### Success metric for an item 11c patch
+### Success metric for a verify drift patch
 
-A candidate 11c fix (reconverted chunks with fp32 accumulator, altered SIMD tiling, fp32 logit cast before argmax, etc.) is validated by rerunning this script on the patched chunks and checking that the Japanese flip rate drops from ~80 % toward 0 %. English flip rate is already 0 %; the English branch is the no-regression check.
+A candidate fix (reconverted chunks with fp32 accumulator, altered SIMD tiling, fp32 logit cast before argmax, etc.) is validated by rerunning this script on the patched chunks and checking that the Japanese flip rate drops from ~80 % toward 0 %. English flip rate is already 0 %; the English branch is the no-regression check.
 
 The script is intentionally zero-dependency: just builds `MtpMacCheck`, runs it twice, diffs. No Colab, no iPhone, no Python env. Iteration cost ≈ 2 × runtime of one MtpMacCheck pass (~5 minutes incl. cold-start ANE compile on Mac).
 
@@ -259,8 +256,6 @@ The script is intentionally zero-dependency: just builds `MtpMacCheck`, runs it 
 
 ## 8. Cross-links
 
-- `docs/PRIORITY_ROADMAP.md` item 11c — the verify-chunk alignment blocker, upgraded from "could lift accept rates" to "load-bearing gate for any MTP drafter on this target" by this session's evidence.
 - `docs/MTP_INTEGRATION_RESULTS.md` — Path A (TFLite drafter) findings. Complementary failure mode (target-distribution mismatch vs target-runtime-drift).
 - `docs/MTP_PATH_A_FINDINGS.md` §7 — originally sketched Path C as the fallback for Path A. Keep for the I/O contract and the "why Path A failed" reasoning; Path C's own result supersedes §7's speculation about what Path C would look like.
-- `docs/SESSION_STATE.md` Phase B Task 4 (output quality investigation) — this doc gives that task an independent corroboration that the issue is 11c and not a drafter-specific bug.
 - Branch: `feature/mtp-speculative-v1` on `origin`. Commits `f5bbac0`, `881500c`, `ad0dc91` are the final fixes; the Mac-side tooling lives under `conversion/train_mtp_modules/`.

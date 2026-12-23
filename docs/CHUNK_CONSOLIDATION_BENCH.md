@@ -168,15 +168,6 @@ is the same. Percentage win shrinks because compute grows:
   directory — the runtime will auto-detect four-chunk layout on next
   load without any code change.
 
-## Reporting back
-
-Post a comment on the consolidation PR with:
-  1. `[Load] Decode layout: X-chunk` line (confirms what was exercised)
-  2. ComputePlan summary line (confirms ANE placement)
-  3. Three tok/s numbers per layout at 2K (cold-cache, reboot between)
-  4. One tok/s number per layout at 8K (optional, signals whether the
-     ctx-dependent compute growth is stable)
-
 ## Actual results (2026-04-17, iPhone 17 Pro, iOS 26)
 
 ### Build
@@ -226,12 +217,10 @@ The per-layer compute dominates wall-clock, not ANE dispatch overhead.
 At 8K context the per-layer cost grows further, making the dispatch
 fraction even smaller (<1%).
 
-Artifacts preserved at `~/Downloads/coreml-llm-artifacts/merged-2chunk-2k/`.
-
 ## Known open items
 
 - Prefill path still uses the 4-chunk layout. Merging prefill chunks
-  was explicitly deferred: prefill is a single call per prompt, so the
+  was not done: prefill is a single call per prompt, so the
   dispatch saving is tiny, and the prefill graphs have different
   shapes (N=512 batched) that would need their own build script.
 - Speculative verification (`verify_qK` functions) also stays on the

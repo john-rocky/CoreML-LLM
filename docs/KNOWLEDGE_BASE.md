@@ -23,7 +23,8 @@ Not the world's fastest LLM stack (yet) — potentially the world's best-documen
 | `LITERT_LM_ARCH_VERIFIED.md` | LiteRT-LM 56 tok/s architecture decomposition | source-verified |
 | `ANEMLL_SOURCE_NOTES.md` | ANEMLL actionable tricks | source-verified |
 | `ROUND7_FINDINGS.md` | Post-training ANE-only candidate audit | prior pass; updated 2026-04-22 |
-| `SESSION_2026_04_24_FOLLOWUP2.md` | Gemma 4 E4B prefill port — config-driven chunk boundaries, nkv-aware `writeSliding/FullFromPrefill`, E2B silent-prefill bug fix | shipped c6775a6 |
+
+Also shipped (c6775a6): Gemma 4 E4B prefill port, with config-driven chunk boundaries, nkv-aware `writeSliding/FullFromPrefill`, and an E2B silent-prefill bug fix.
 
 ## Top 10 surprises from this deep-read
 
@@ -49,9 +50,9 @@ Not the world's fastest LLM stack (yet) — potentially the world's best-documen
 
 ## Top 5 CONFIRMED dead ends (do not reopen)
 
-1. **Drafter on Gemma 4 E2B** — oracle-live acc gap 3-9×. Neither maderix nor ANEMLL addresses it. LiteRT's MTP recipe is private. Confirmed dead.
+1. **Drafter on Gemma 4 E2B** — oracle-live acc gap 3-9×. Neither maderix nor ANEMLL addresses it. Confirmed dead.
 
-2. **ANE-only path to 56 tok/s** — with all ROUND7 candidates + ANEMLL infra + maderix Private API tricks, ceiling is ~40 tok/s @ 2K. LiteRT 56 is Metal + MTP.
+2. **ANE-only path to 56 tok/s** — with all candidates in `ROUND7_FINDINGS.md` + ANEMLL infra + maderix Private API tricks, ceiling is ~40 tok/s @ 2K. LiteRT 56 is Metal + MTP.
 
 3. **MLX lazy eval keeping intermediates in GPU L2** — Zenn article's causal explanation. MLX source has no L2-pinning logic; fusion is compile-time op-inlining. Refuted.
 
@@ -85,7 +86,7 @@ Not the world's fastest LLM stack (yet) — potentially the world's best-documen
 
 ## Cross-doc source citations index
 
-Primary external sources (all in `/Users/USER/Downloads/workspace/repo-review/` unless noted):
+Primary external sources:
 
 - `maderix-ANE/` — Private API reverse-engineering, training on ANE
 - `Anemll/` — Production ANE LLM runtime (Llama/Qwen/Gemma3)
@@ -98,7 +99,7 @@ Primary external sources (all in `/Users/USER/Downloads/workspace/repo-review/` 
 - `mlc-llm/` — TVM Relax + Metal + speculative
 - `mlx-examples/` + `mlx-swift/` + `mlx-swift-examples/` — MLX LLM path
 - `mlx/` (in our project) — MLX C++ core
-- `SCAP/` + `R-Sparse/` — ROUND7 research candidates
-- `LiteRT-LM` (in workspace) — The 56 tok/s baseline
+- `SCAP/` + `R-Sparse/` — research candidates from `ROUND7_FINDINGS.md`
+- `LiteRT-LM` — The 56 tok/s baseline
 
-HF transformers Gemma 4 at `/Users/USER/Downloads/workspace/repo-review/transformers/src/transformers/models/gemma4/` (sparse-checked).
+HF transformers Gemma 4 at `transformers/src/transformers/models/gemma4/` (sparse-checked).

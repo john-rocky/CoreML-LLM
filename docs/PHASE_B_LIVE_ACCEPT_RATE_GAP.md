@@ -1,7 +1,7 @@
 # Phase B findings — oracle-bench vs live-decode accept-rate gap
 
 **Status:** 2026-04-15 Mac-side finding. Invalidates Phase A5 drafter
-projections. iPhone-trip results are consistent with Mac reproduction;
+projections. iPhone results are consistent with Mac reproduction;
 no iPhone-specific bug. Triggered by the `[SpecProfile union]` logs
 from PR #57 and confirmed via `coreml-llm-smoke UNION_TRIP=1`.
 
@@ -87,7 +87,7 @@ value.
 
 ---
 
-## Per-source live numbers (raw from /tmp/mac-union-logs/)
+## Per-source live numbers
 
 ### code.log (prompt: "Write a Python function to merge two sorted lists…")
 ```
@@ -165,21 +165,17 @@ and pl-n3 code don't reach the break-even burst budget.
 1. ~~**Ship PL-only union**~~ — **Rejected 2026-04-15 by v4 chain
    bench.** pl-n2 chain E[tok/burst]: chat 1.48, code 2.01, qa 1.00,
    summary 1.00. Break-even needs ≥ 2.6. Net-regression on 3 of 4
-   categories. See `docs/PHASE_B_DECISION.md`.
+   categories.
 2. ~~**Raise rolling-gate thresholds**~~ — **Noted but not
    implemented.** Under Union default OFF, gate tuning affects no
    out-of-box user. Existing gates (CV 0.20, PL 0.05) already
-   collapse to baseline. File if a user reports regression after
-   opting in.
+   collapse to baseline.
 3. ~~**Defer Union until Mirror SD**~~ — **Amended 2026-04-15 late
    by v4.** Mirror SD alone does not unlock Phase B: v4 showed
    acceptance ceiling is set by `verify_qK`'s fp16 batch-content
    sensitivity, not drafter speed. The correct gating item is
-   **verify-chunk numerical tightening** (roadmap item 11c, now
-   "C0"), which must close the batched-verify drift before Mirror
+   **verify-chunk numerical tightening**, which must close the batched-verify drift before Mirror
    SD can yield a speculative speedup.
-
-See `docs/PHASE_B_DECISION.md` for the consolidated go-forward.
 
 Option 3 aligns with Phase A5's own caveat:
 
@@ -187,8 +183,7 @@ Option 3 aligns with Phase A5's own caveat:
 > hides drafter cost.
 
 — but A5 expected baseline-matching on serial, not the observed
-−35 to −52 % regression. Option 1 or 2 should be evaluated before
-committing to C.
+−35 to −52 % regression.
 
 ---
 
@@ -200,9 +195,9 @@ Item 11c concerns K=3 vs K=1 fp16 drift that would only show on
 Neural Engine. The gap measured here is the bench-methodology gap,
 which manifests identically on Mac CPU+GPU and iPhone ANE.
 
-iPhone-trip interpretation (post-PR #57) should be updated:
+How to read the iPhone numbers (post-PR #57):
 
-- Previous branching hypothesis in `docs/HANDOFF.md:105` assumed
+- A previous branching hypothesis assumed
   "iPhone accept << Mac oracle replay" implies 11c. That framing is
   wrong — iPhone accept is already << Mac oracle because live << oracle
   regardless of platform.
@@ -219,25 +214,6 @@ bottleneck; the bench methodology is.**
 
 ---
 
-## Next steps (Mac-only, no iPhone trip needed)
-
-1. **Extend accept-rate-bench with a target-argmax mode.** Instead of
-   comparing draft tokens against corpus, open-generate from Gemma and
-   at each step record `verify_qK`'s argmax for the drafter's current
-   proposal. This gives live-equivalent numbers without running the
-   chat app. ~30 min effort, reuses existing bench harness.
-2. **Run the new bench across all 3 drafters × 4 categories × 10
-   prompts.** Compare with oracle-replay numbers side-by-side. Produce
-   `eval/accept-rate-bench-v3-target-argmax.json`.
-3. **Decide Union shape based on v3 numbers** — probably PL-only, or
-   defer until Phase C.
-4. Once v3 bench exists, encode it as the regression test for future
-   drafter work so we never ship on oracle-replay numbers again.
-
-Estimated turnaround: 1 Mac-day.
-
----
-
 ## Reproducing
 
 ```bash
@@ -251,24 +227,16 @@ swift build -c release --product coreml-llm-smoke
 for cat in code chat qa summary; do
   UNION_TRIP=1 SPECULATIVE_PROFILE=1 \
     .build/arm64-apple-macosx/release/coreml-llm-smoke \
-    ~/Downloads/coreml-llm-artifacts/staging-2k-fast-prefill/gemma4-e2b \
-    "<prompt for $cat>" 100 > /tmp/mac-union-logs/$cat.log 2>&1
+    <work>/staging-2k-fast-prefill/gemma4-e2b \
+    "<prompt for $cat>" 100 > $cat.log 2>&1
 done
-
-# analyse
-python3 /tmp/mac-union-logs/analyze.py /tmp/mac-union-logs/*.log
 ```
-
-`analyze.py` is the 50-line parser that produced the tables above;
-not committed yet.
 
 ---
 
 ## Related
 
 - `docs/PHASE_A5_DECISION.md` — the decision this finding invalidates.
-- `docs/HANDOFF.md` §"Phase B priority ordering" — the branching chart
-  that assumed 11c was the Phase B culprit; should be revised.
 - `eval/accept-rate-bench-v2.json` — the oracle-replay numbers that
   over-claimed.
 - `Sources/accept-rate-bench/Bench.swift:9` — the bench's methodology

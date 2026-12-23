@@ -1,47 +1,5 @@
 # v1.1.0 — Qwen3.5 2B on iPhone ANE
 
-## X / Twitter announcement drafts
-
-**Long-form (technical):**
-
-```
-Shipped Qwen3.5-2B on iPhone 17 Pro Neural Engine.
-
-· 2.04B hybrid SSM + attention (Gated DeltaNet)
-· 4 INT8 transformer chunks, all ≥ 90% ANE placement
-· 17 tok/s decode, 2048-token context
-· ~200 MB phys_footprint during inference, 0 GB Metal heap
-· 1 GB embed weight mmap'd as an fp16 sidecar — only touched rows
-  page in, and those clean mmap pages don't count against the app's
-  resident memory
-
-First 2B-class hybrid SSM LLM on CoreML that we're aware of.
-
-Model: https://huggingface.co/mlboydaisuke/qwen3.5-2B-CoreML
-Repo: https://github.com/john-rocky/CoreML-LLM
-```
-
-**Short / catchy:**
-
-```
-Qwen3.5 2B on iPhone Neural Engine @ 17 tok/s with only ~200 MB app
-memory and zero Metal heap.
-
-Trick: embed_tokens ships as a raw fp16 file and Swift mmaps it, so
-CoreML never loads the 1 GB gather. All 4 transformer chunks sit on ANE.
-
-🤗 https://huggingface.co/mlboydaisuke/qwen3.5-2B-CoreML
-```
-
-**One-liner:**
-
-```
-Qwen3.5-2B on iPhone ANE: 17 tok/s, ~200 MB memory, 4-chunk INT8 +
-mmap fp16 embed. 🤗 mlboydaisuke/qwen3.5-2B-CoreML
-```
-
----
-
 ## Demo prompts
 
 In recommended order — each exercises a different capability of the 2B
@@ -103,7 +61,7 @@ Expected: the second turn builds on the metaphor from the first — confirms tha
 
 ---
 
-## Device spec (screenshots / promos)
+## Device spec
 
 | metric | value |
 |---|---:|
@@ -115,3 +73,9 @@ Expected: the second turn builds on the metaphor from the first — confirms tha
 | ANE placement (chunk_a/b/c/d) | 90.7% / 91.1% / 90.7% / 90.8% |
 | Context window | 2048 tokens |
 | First-load ANE E5 compile | ~15 min, cached after |
+
+`embed_tokens` ships as a raw fp16 file that Swift mmaps, so CoreML never
+loads the 1 GB gather. Only touched rows page in, and those clean mmap pages
+don't count against the app's resident memory.
+
+Model: https://huggingface.co/mlboydaisuke/qwen3.5-2B-CoreML

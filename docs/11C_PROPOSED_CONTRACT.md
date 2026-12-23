@@ -1,8 +1,8 @@
 # 11C Proposed Contract: Write-After-Accept Verify Protocol
 
-**Status:** Spec — 2026-04-17. Implementation in progress on `feat/verify-protocol-redesign`.
+**Status:** Spec — 2026-04-17. Branch: `feat/verify-protocol-redesign`.
 
-## Resolutions (2026-04-17 implementation session)
+## Resolutions (2026-04-17)
 
 Three ambiguities in the original spec were resolved before code work began:
 
@@ -246,7 +246,7 @@ The graph already pads; outputs should match what is currently written into the 
 
 ---
 
-## Open Questions for the Implementation Session
+## Open Questions
 
 1. **Graph export size:** returning `(num_slots, 1, K, hd)` outputs per chunk adds ~4 new output tensors per chunk. For K=3 these are small (e.g., 7×1×3×256×2 bytes = 10.7 KB). Weight file is unchanged. ANE dispatch overhead should be unaffected.
 2. **`update_indicator` removal:** the full-attention layers use `update_indicator` as a mask to blend new K/V into the pre-existing ctx-length buffer (`K_full_out = K_full_slot * (1-mask) + k_padded * mask`). In the new design this blend does not happen inside the graph. Verify the graph still computes the correct K/V for attention (it should — attention over full cache + new position is computed before the blend, using the same `K_for_attn` path).

@@ -25,7 +25,7 @@ Reality is often different from what prior docs imply. Specifically:
 | `CoreMLLLM.swift` | 71 KB, ~1600L | Top-level API, actor-safe (@unchecked Sendable), wrap ChunkedEngine + SpeculativeLoop + drafters |
 | `ChunkedEngine.swift` | 122 KB, 3400+L | Decode loop, KV cache management, 4-chunk dispatch, prewarm, profiling |
 | `SpeculativeLoop.swift` | 13 KB | EAGLE-3 accept/reject logic with tolerance |
-| `DrafterUnion.swift` | 17 KB | Phase B orchestrator — union of 3 drafter sources |
+| `DrafterUnion.swift` | 17 KB | Orchestrator — union of 3 drafter sources |
 | `PrefixKVCache.swift` | 8.1 KB | Persistent KV snapshots (SHA256 keyed, LRU, for system-prompt caching) |
 | `PrefixCache.swift` | 8.9 KB | Token → embedding memoization |
 | `PromptLookupLoop.swift` | 9.2 KB | PLD drafter implementation |
@@ -221,13 +221,3 @@ From `conversion/models/gemma4_swa_chunks.py:compute_chunk_boundaries` + `collec
 | Private API | None | None | None | None |
 
 Our stack is **closest to ANEMLL** in philosophy (CoreML-converted, ANE-primary, static graphs) but diverges in quantization (we have W4A8 in flight, they're LUT-only) and speculation (we actively explore drafters, they don't).
-
----
-
-## 4. Things we should probably do (source-grounded)
-
-1. **Fix EAGLE-3 opt-in default or remove** — if 22% accept with 234 MB ANE cost, it's net-negative even when enabled. Either fix training (L-MTP style) or drop from codebase.
-2. **Ring/ping-pong output buffers** — ANEMLL has clear pattern (`InferenceManager.swift:55-60`). We could A/B.
-3. **iOS 18 stateful read_state/write_state** — potentially replaces our `copyBack` memcpy path. Test.
-4. **Retry SDPA fusion on iOS 18 native op** — the "wrong predictions" comment is from before iOS 18 SDPA. Worth re-testing.
-5. **Top-k sampling on-device (GPU)** — if we ever want non-greedy, Metal compute path like LiteRT's `TopKMetalSampler` is cheap.

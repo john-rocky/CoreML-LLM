@@ -1,8 +1,7 @@
 # Probe: Gemma 4 vision encoder → ANE
 
 **Date:** 2026-04-24
-**Branch:** `worktree-gemma4-vision-ane`
-**Goal (TTFT roadmap #1):** Move the Gemma 4 E2B still-image vision
+**Goal:** Move the Gemma 4 E2B still-image vision
 encoder off GPU (`.cpuAndGPU`, ~200–300 ms per image on iPhone 17 Pro)
 onto ANE, targeting a **60–100 ms TTFT reduction** for image and video
 prompts.
@@ -101,7 +100,7 @@ Adds `convert_still_image_vision_ane_to_coreml` in
 ## Reproducing the Mac result
 
 ```bash
-# from repo root, with lama-cml env active
+# from repo root
 python conversion/convert_gemma4_multimodal.py \
     --output /tmp/gemma4-vision-ane \
     --vision-ane

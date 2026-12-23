@@ -231,7 +231,7 @@ ExecuTorch explicitly blocklists `repeat_interleave` for CoreML delegation due
 to poor performance. This is the op typically used for GQA head expansion.
 
 **Confirms our approach:** We already use broadcast matmul instead of
-repeat_interleave for GQA (PRIORITY_ROADMAP.md item #4).
+repeat_interleave for GQA.
 
 ### 4d. Pre-Compiled Model Shipping
 
@@ -312,7 +312,7 @@ Bootstrap from Gemma 4 E2B itself.
 
 ## Consolidated Action Priority
 
-### Immediate (this week, no model changes)
+### Immediate (no model changes)
 
 | # | Action | Source | Gain | Effort |
 |---|---|---|---|---|

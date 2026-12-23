@@ -8,8 +8,8 @@ are already set up for direct USB-C transfer:
   `LSSupportsOpeningDocumentsInPlace=YES`, so `Documents/Models/` is
   reachable from Finder and `xcrun devicectl`.
 - Bundle ID is `com.example.CoreMLLLMChat`.
-- Team ID matches the workspace and sibling repos, so installing from
-  one clobbers the other while preserving `Documents/`.
+- Installing another build with the same bundle ID and Team ID replaces
+  the app while preserving `Documents/`.
 
 ## Pull the current app data (backup)
 
@@ -157,9 +157,6 @@ prompt tokens in a single dispatch.
   what a trash-button delete expects; the app now routes deletions
   through a rename-to-`.graveyard/` step so removal succeeds even when
   iOS returns "no permission" on direct `removeItem`.
-- The workspace and sibling repos share a bundle ID. Whoever builds
-  last wins the install on device. Reinstalling the sibling restores
-  its copy without touching `Documents/`.
 - **`devicectl` has no file-delete command.** To remove a single file
   from the device bundle, either push an empty placeholder or
   uninstall → reinstall the app.

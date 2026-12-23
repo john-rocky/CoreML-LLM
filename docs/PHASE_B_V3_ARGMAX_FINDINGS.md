@@ -160,19 +160,16 @@ bench's oracle replay and argmax replay both skip:
 4. **Verify slot 1..K-1 contamination** — live Union feeds drafter
    proposals into verify slots 1..K-1; the bench's argmax mode fills
    slots 1..K-1 with zeros. If target's argmax at slot 1 depends on
-   slot 0's token in a way that chain-accept is sensitive to (beyond
-   what gotcha #3 in SESSION_STATE.md predicts), this could be part
-   of the gap. Unlikely given the chain-accept equivalence proof but
+   slot 0's token in a way that chain-accept is sensitive to,
+   this could be part of the gap. Unlikely given the chain-accept equivalence proof but
    worth a targeted test.
 
-Next concrete step before picking a Union shape: reproduce the live
+A way to test this before picking a Union shape: reproduce the live
 gap under the bench harness by adding a **chain-following argmax
 mode** — feed the drafter's own proposals into verify slots 1..K-1
 (not zeros) and count chain-accept against the K argmaxes that come
 back. That measures exactly what live Union measures. If it still
 shows ±25 %, the gap is not methodological; it's implementation.
-
-Estimated effort: 1–2 h on top of the v3 plumbing.
 
 ---
 
@@ -200,6 +197,5 @@ swift build -c release --product accept-rate-bench
   Mirror SD).
 - `docs/PHASE_A5_DECISION.md` — the historical projections v3 is
   sanity-checking.
-- `docs/SESSION_STATE.md` §"Gotchas" item 3 — the chain-accept
-  equivalence argument at temp=0. Still holds; argmax and oracle
-  numbers matching is consistent with it.
+- The chain-accept equivalence argument at temp=0 still holds; argmax
+  and oracle numbers matching is consistent with it.

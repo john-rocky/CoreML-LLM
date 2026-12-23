@@ -95,7 +95,7 @@ ls -la "$OUT/" | head -25
 
 echo ""
 echo "Push to iPhone:"
-echo "  DEVICE=A6F3E849-1947-5202-9AD1-9C881CA58EEF"
+echo "  DEVICE=<device id from: xcrun devicectl list devices>"
 echo "  xcrun devicectl device copy to --device \$DEVICE \\"
 echo "    --domain-type appDataContainer \\"
 echo "    --domain-identifier com.example.CoreMLLLMChat \\"

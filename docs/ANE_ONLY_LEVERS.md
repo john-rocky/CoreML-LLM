@@ -54,7 +54,7 @@ two-variant spike.
 
 ## Newly-found ANE-scope levers (from the audit)
 
-### A. Prefill path warmup (hours → done in this commit)
+### A. Prefill path warmup (hours → done)
 `finalPrewarm()` previously warmed decode (8 steps) + verify, not prefill.
 Cold first prefill pays ANE specialization on top of the normal 3.3 s. Added
 one dummy `runPrefill(tokenIDs: [0])` to `finalPrewarm()`; 1-token input is
@@ -96,7 +96,7 @@ whether an INT4 path is viable. Affects load time / RAM, not TTFT.
 | 5 | **C. System-prompt KV persistence** | days | new-session first-TTFT ≈ 0 when prompt fixed | iPhone: new chat with fixed system prompt |
 | 6 | **E. Bundle size trim** | days | load/RAM; no TTFT | Size + eval accuracy |
 
-## Action this pass
+## Implementation status
 
 1. ✅ **A implemented** (prefill added to `finalPrewarm()`, `ChunkedEngine.swift`).
 2. ✅ **Transition warmup added** — one extra prefill+decode cycle at end of

@@ -1,11 +1,11 @@
 # ANE Private API — Hard Constraints Reference (source-verified)
 
 **Date:** 2026-04-22 (updated with source-level verification)
-**Primary source:** `maderix/ANE` (`/Users/USER/Downloads/workspace/repo-review/maderix-ANE`) — reverse-engineered training on ANE
-**Cross-check:** `ANEMLL` (`/Users/USER/Downloads/workspace/repo-review/Anemll`) — production ANE LLM inference
+**Primary source:** `maderix/ANE` (`<work>/repo-review/maderix-ANE`) — reverse-engineered training on ANE
+**Cross-check:** `ANEMLL` (`<work>/repo-review/Anemll`) — production ANE LLM inference
 **Secondary:** `salescore/776dff7a85f781` Zenn article — author's isolated + E2E benchmarks on M4 Max
 
-**Corrections from earlier README-only draft:**
+**Corrections to README-only claims:**
 - Private API names were wrong. Real: `_ANEInMemoryModelDescriptor`, `_ANEInMemoryModel`, `_ANERequest`, `_ANEIOSurfaceObject`. `_ANEClient` / `_ANECompiler` not used in maderix.
 - `attn_mask` constraint framing was wrong. Not "silently ignored" — it **forces CPU-side decomposition** (Q@Kᵀ on ANE, softmax+mask on CPU, scores@V on ANE). ANEMLL **contradicts the premise**: they pass an explicit `fullCausalMask` MLMultiArray and decode works on ANE.
 - Compile limit: 100 hardcoded (`MAX_COMPILES` in `stories_config.h:26`), not 119. 119 was the author's observed figure; code pins it to 100 with exec()-restart.
@@ -24,7 +24,7 @@
 ### Changed by source verification
 - **`attn_mask` is not a hard blocker.** ANEMLL passes explicit causal mask MLMultiArrays and attention runs on ANE. Maderix decomposes; ANEMLL does not. Our architectural decision should be informed by ANEMLL's approach, not maderix's.
 - **Compile-budget math tightens.** 100/process, not 119. Shape-bucket ceiling tightens accordingly.
-- **Private API surface is narrower than I claimed.** Only 4 classes, all `_ANEInMemoryModel*` / `_ANERequest` / `_ANEIOSurfaceObject` — not a `_ANEClient`/`_ANECompiler` pair.
+- **Private API surface is narrow.** Only 4 classes, all `_ANEInMemoryModel*` / `_ANERequest` / `_ANEIOSurfaceObject` — not a `_ANEClient`/`_ANECompiler` pair.
 
 ---
 
@@ -34,7 +34,7 @@
 
 - **Maderix path:** `training/test_ane_causal_attn.m:82-125` — non-causal SDPA baseline, then causal path is split into Q@Kᵀ on ANE, CPU-side mask+softmax, scores@V on ANE.
 - **ANEMLL path:** `anemll/models/gemma3_model.py:416-712` — builds explicit `fullCausalMask` MLMultiArray input, passes to ANE SDPA, works. Sliding-window alternation: separate `infer_rotate` / `prefill_rotate` compiled models per chunk (for position > window).
-- **Implication for us:** Attention *can* stay on ANE on our stack by the ANEMLL approach. Memory cost: full-seq causal mask. For sliding-512 half-layers, two model variants per chunk. This contradicts my earlier claim that attention on ANE is physically gated.
+- **Implication for us:** Attention *can* stay on ANE on our stack by the ANEMLL approach. Memory cost: full-seq causal mask. For sliding-512 half-layers, two model variants per chunk. This contradicts the claim that attention on ANE is physically gated.
 
 ### 1.2 Single-input constraint (confirmed)
 
@@ -70,7 +70,7 @@
   - `NSClassFromString(@"_ANERequest")`
   - `NSClassFromString(@"_ANEIOSurfaceObject")`
 - Call sequence (`bridge/ane_bridge.m:94-156`): `modelWithMILText:weights:optionsPlist:` → `inMemoryModelWithDescriptor:` → `compileWithQoS:options:error:` → `loadWithQoS:options:error:` (with 100ms retry on slot reclaim) → IOSurface + `_ANERequest` → `evaluateWithQoS:options:request:error:`.
-- No `_ANEClient` or `_ANECompiler` symbol. My earlier reference claim was wrong.
+- No `_ANEClient` or `_ANECompiler` symbol.
 
 ---
 
@@ -101,7 +101,7 @@ From salescore Zenn testing (macOS 15, M4 Max):
 ### 3.2 Isolated vs E2E ANE-win collapse at D≥2560 (Zenn-only)
 
 - Zenn Phase 3 table (D=896 → 2.47×, D=2560 → 0.82×) is author's measurement, no source in maderix.
-- MLX source inspection (`/Users/USER/Downloads/workspace/CoreML-LLM/mlx`) **refutes** the mechanism claimed ("MLX lazy eval keeps intermediates in GPU L2"): MLX fusion is **compile-time** op-inlining (`mlx/backend/metal/compiled.cpp`), with no L2-pinning logic and no ANE-aware scheduler.
+- MLX source inspection (`<work>/CoreML-LLM/mlx`) **refutes** the mechanism claimed ("MLX lazy eval keeps intermediates in GPU L2"): MLX fusion is **compile-time** op-inlining (`mlx/backend/metal/compiled.cpp`), with no L2-pinning logic and no ANE-aware scheduler.
 - **Net:** The *measured* isolated-vs-E2E gap may be real (Zenn's bench), but the *explanation* is not. Trust the numbers cautiously; don't trust the causal story.
 
 ---
@@ -147,7 +147,7 @@ From salescore Zenn testing (macOS 15, M4 Max):
 
 1. **Drafter reversal: still NO.** Nothing in maderix or ANEMLL addresses oracle-live acceptance gap.
 2. **ANE-side decoder speedup for Gemma 4 E2B via Private API:** Limited. W4A8 captures the INT8 bandwidth gain; Private API fusion may not exceed what CoreML converter already produces.
-3. **Attention-on-ANE is not physically gated.** ANEMLL proves it works with explicit causal mask. Reject the earlier "attention can't go to ANE" claim.
+3. **Attention-on-ANE is not physically gated.** ANEMLL proves it works with explicit causal mask. Reject the "attention can't go to ANE" claim.
 4. **Non-drafter speedup angles worth chasing from these sources:**
    - Ring buffer / ping-pong for our multi-chunk KV transfer (ANEMLL-verified pattern).
    - IOSurface-backed CVPixelBuffer for prediction I/O on our current CoreML stack.
@@ -170,7 +170,7 @@ From salescore Zenn testing (macOS 15, M4 Max):
 
 ## 10. Sources
 
-- maderix/ANE: `/Users/USER/Downloads/workspace/repo-review/maderix-ANE/`
-- ANEMLL: `/Users/USER/Downloads/workspace/repo-review/Anemll/`
-- MLX: `/Users/USER/Downloads/workspace/CoreML-LLM/mlx/`
+- maderix/ANE: `<work>/repo-review/maderix-ANE/`
+- ANEMLL: `<work>/repo-review/Anemll/`
+- MLX: `<work>/CoreML-LLM/mlx/`
 - Zenn article: https://zenn.dev/salescore/articles/776dff7a85f781

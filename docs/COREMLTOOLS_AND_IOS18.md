@@ -1,7 +1,7 @@
 # coremltools internals + iOS 18 opportunities
 
 **Date:** 2026-04-22
-**Source:** `/Users/USER/Downloads/workspace/repo-review/coremltools/` + WWDC24 session 10159
+**Source:** the `coremltools` source tree + WWDC24 session 10159
 
 ## 0. TL;DR — what we're probably leaving on the table
 
@@ -108,7 +108,7 @@ Our W8A8 path uses this (`build_w8a8_proper.py:186-196`).
 
 Pre-export quantization. Deprioritizes outliers. Supports FSDP training.
 
-**Relevant for us:** Future V6-6 SpinQuant + V7-1 COMPACT pipeline might benefit.
+**Relevant for us:** A future SpinQuant + COMPACT pipeline might benefit.
 
 ## 4. iOS 18 features
 
@@ -216,39 +216,39 @@ coremltools does **not** branch on `compute_units='ane'` in the converter. ANE p
 
 Our `compare_bf16_vs_w4a8.py` runs in Python — it's comparing CPU-dequantized W4A8 vs BF16 CPU, not actual ANE fp16 output. Device-side validation is needed for final accept-rate numbers.
 
-## 7. Actionable roadmap items
+## 7. Candidate experiments
 
 ### 7.1 Re-test iOS 18 native SDPA (1-2 days)
 
 - Build Gemma 4 E2B target with `torch.nn.functional.scaled_dot_product_attention` + iOS 18 minimum target.
 - Run on device, check token argmax agreement vs current manual attention.
 - If it matches: adopt (simpler MIL graph, fewer ops, native kernel).
-- If it diverges: we have source-level evidence why, update our `models/gemma4_swa_chunks.py:136-138` comment with specifics.
+- If it diverges: we have source-level evidence why.
 
 ### 7.2 iOS 18 MLState KV cache migration (3-5 days)
 
 - Convert one chunk with explicit `read_state` / `write_state` for KV.
 - Benchmark Swift-side: does `copyBack` time go to 0?
 - Validate correctness against current CPU-copy path.
-- If wins: cascade migration. If loses (e.g., read/write overhead exceeds copyBack): document why.
+- If wins: cascade migration. It loses if, e.g., read/write overhead exceeds copyBack.
 
 ### 7.3 Per-block INT4 palettization for lm_head + embed (1-2 days)
 
 - Apply `PER_BLOCK` granularity (block_size=32) to `lm_head` weight in chunk4.
 - Measure accuracy delta (argmax agreement, perplexity).
 - Measure size reduction on E2B + E4B bundles.
-- Decide: adopt if quality cost < 0.1 PPL.
+- Adopt only if quality cost < 0.1 PPL.
 
 ### 7.4 Joint prune + palettize POC (1 week)
 
-- After COMPACT (V7-1) lands, try `palettize_weights(..., joint_compression=True)` on the pruned model.
+- After COMPACT pruning, try `palettize_weights(..., joint_compression=True)` on the pruned model.
 - Measure: quality retention vs total size.
 - Risk: training needed to re-learn weights after dual compression.
 
 ### 7.5 Multifunction PTQ workaround (2 days)
 
 - Find out whether our current `build_w8a8_proper.py` or `build_verify_chunks.py` already handles multifunction specially.
-- If yes: document. If no: design a split-then-combine pipeline that quantizes per-function then assembles.
+- If not, a split-then-combine pipeline would quantize per-function then assemble.
 
 ## 8. Citations (all in `coremltools/`)
 

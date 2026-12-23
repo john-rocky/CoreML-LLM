@@ -1,7 +1,7 @@
 # Chat CV residual — rolling-accept gate closure explains the 40 % gap
 
 **Status:** 2026-04-15 follow-up to `PHASE_B_V4_CHAIN_FINDINGS.md`.
-Produced from `/tmp/chat-cv-investigation/*.log` via
+Produced via
 `coreml-llm-smoke UNION_TRIP=1 UNION_DEBUG_CV=1 SPECULATIVE_PROFILE=1`
 on Mac Studio (cpuAndGPU, `staging-2k-fast-prefill/gemma4-e2b`).
 
@@ -52,7 +52,7 @@ extra `ProcessInfo` env lookups (cached) and no new call sites on the
 hot path when disabled.
 
 Ran the three chat prompts from `Sources/accept-rate-bench/Prompts.swift`
-at `maxTokens=100`; logs in `/tmp/chat-cv-investigation/`.
+at `maxTokens=100`.
 
 ---
 
@@ -138,23 +138,23 @@ paths) but will not move live E[tok/call].
 
 ---
 
-## Implications for C0
+## Implications for `verify_qK` numerical tightening
 
-The chat residual is not a numerics artefact and therefore C0
-(`verify_qK` numerical tightening) will NOT recover it. This changes
-the cost/benefit on C0 for chat specifically:
+The chat residual is not a numerics artefact and therefore
+`verify_qK` numerical tightening will NOT recover it. This changes
+the cost/benefit of that fix for chat specifically:
 
 - **Code / QA / summary:** v4 showed their chain < oracle gap is a
-  batched-verify fp16 sensitivity. C0 can close it.
+  batched-verify fp16 sensitivity. That fix can close it.
 - **Chat:** the 40 % residual is gate-closure. Even with perfect
   verify numerics, once CV mean_acc stays below ~0.25 for a few
-  bursts, the gate closes and future bursts contribute E=1.0. C0
-  has no lever on this.
+  bursts, the gate closes and future bursts contribute E=1.0. The
+  fix has no lever on this.
 
 Two options specifically for chat:
 
 1. **Lower `crossVocabThreshold` (or remove it).** Current 0.20
-   floor was chosen empirically in A5 but never stress-tested
+   floor was chosen empirically but never stress-tested
    against 30–40-burst chat generations. Per-burst cost on Mac
    is ~47 ms draft + 32 ms verify = 79 ms vs 30.5 ms baseline, so
    break-even rate is ~0.30 match rate. Floor at 0.20 is correctly
@@ -164,15 +164,15 @@ Two options specifically for chat:
 2. **Re-bootstrap CV on gate re-open attempt.** A one-shot "did the
    conversation topic shift" retry every N fallback bursts would
    let CV recover from a temporarily-bad region. Cheap to
-   implement (one Qwen replay of recent history). File for
-   Phase D if live data ever shows chat regions alternating
+   implement (one Qwen replay of recent history). Only worth it
+   if live data shows chat regions alternating
    between good and bad CV zones.
 
 Neither is urgent. Chat live ≈ 1.34 vs baseline E=1.0 is still net
 +34 % (ignoring the per-burst cost overhead). Per PHASE_B the
 real problem is that the 79 ms burst cost > 30.5 ms baseline, so
-even E=1.34 is net-regression on wall time. That's the Phase C
-question; this finding just explains *why* the chain bench
+even E=1.34 is net-regression on wall time. This finding just
+explains *why* the chain bench
 over-predicted.
 
 ---
@@ -192,7 +192,7 @@ over-predicted.
 - H3's drift pattern (5/52 on rope) is cosmetic at the moment but
   a latent bug — if CV ever gets re-enabled mid-generation, the
   stale `committedPosition` would write Qwen KV at wrong slots.
-  Flag for hardening when lowering the gate or adding re-bootstrap.
+  It needs hardening if the gate is lowered or re-bootstrap is added.
 
 ---
 
@@ -201,13 +201,12 @@ over-predicted.
 - `Sources/CoreMLLLM/DrafterUnion.swift` — `UNION_DEBUG_CV` capture
   points added; default behaviour unchanged.
 - `Sources/CoreMLLLM/SpecProfile.swift` — `logUnionDebugCV` added.
-- `/tmp/chat-cv-investigation/*.log` — raw traces (not committed).
 
 ## Reproducing
 
 ```bash
 swift build -c release --product coreml-llm-smoke
-MODEL=~/Downloads/coreml-llm-artifacts/staging-2k-fast-prefill/gemma4-e2b
+MODEL="<work>/staging-2k-fast-prefill/gemma4-e2b"
 for p in \
   "What is a transformer model in machine learning? Answer in two sentences." \
   "Briefly explain rotary positional embeddings without quoting any specific paper." \

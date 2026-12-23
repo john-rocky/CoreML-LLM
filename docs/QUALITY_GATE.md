@@ -6,21 +6,20 @@ compares emitted token IDs against a committed oracle JSON file.
 
 Scope: CoreML→CoreML determinism. It catches silent regressions in the
 shipped decode path (re-conversion, runtime-flag flip, tokenizer-config
-drift, etc.) without requiring an iPhone trip or a PyTorch reference.
+drift, etc.) without requiring an iPhone or a PyTorch reference.
 A PyTorch-golden mode can be bolted on later — it would only change the
 *source* of the reference tokens; the harness and oracle format stay the
 same.
 
 ## When to run
 
-- Before any iPhone trip that touches `Sources/CoreMLLLM/` decode code.
+- Before any iPhone test of changes to `Sources/CoreMLLLM/` decode code.
 - After any `conversion/` change that regenerates a deployed chunk.
 - Whenever `lastEmittedTokenIDs`-producing code (sampling, KV writes,
   chunk boundaries) is refactored.
 
-Fits the "Mac Studio first, device only when necessary" rule.
 A pass is not a release gate — it's
-a pre-flight: iPhone A/B still lives in `docs/HANDOFF.md`.
+a pre-flight check.
 
 ## Seeding an oracle
 
@@ -31,7 +30,7 @@ in CI because it requires the model bundle locally. Seed once per bundle:
 
 ```bash
 swift run -c release determinism-oracle --record \
-  --model ~/Downloads/coreml-llm-artifacts/staging-2k-fast-prefill/gemma4-e2b \
+  --model <work>/staging-2k-fast-prefill/gemma4-e2b \
   --oracle Tests/oracles/gemma4-e2b-argmax.json \
   --label "$(git rev-parse --short HEAD)"
 ```
@@ -43,7 +42,7 @@ produced the oracle so a future reader can track down what changed.
 
 ```bash
 swift run -c release determinism-oracle \
-  --model ~/Downloads/coreml-llm-artifacts/staging-2k-fast-prefill/gemma4-e2b \
+  --model <work>/staging-2k-fast-prefill/gemma4-e2b \
   --oracle Tests/oracles/gemma4-e2b-argmax.json
 ```
 
@@ -87,6 +86,3 @@ previous set; bump `schema` in the JSON if/when that happens.
 - Per-chunk hidden-state hashes for finer-grained localisation when a
   divergence happens deep into decode.
 - INT4 / pruning perplexity regression (needs a held-out eval corpus).
-
-These are separate work items — do not bolt them onto the PoC without a
-scoping decision.

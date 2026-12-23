@@ -120,7 +120,7 @@ Swift で ~50 行。CPU で n-gram マッチ → 候補トークン列を生成 
 
 **MTP ドラフターと排他ではなく併用可能**: まず Prompt Lookup でマッチを試み、マッチなしなら MTP ドラフターに fallback。
 
-### B.2 DistillSpec — EAGLE-3 Blocker 1 への直接対処
+### B.2 DistillSpec — EAGLE-3 のブロッカーへの直接対処
 
 **論文**: arXiv 2310.08461 (ICLR 2024, Google DeepMind)
 
@@ -151,7 +151,7 @@ Swift で ~50 行。CPU で n-gram マッチ → 候補トークン列を生成 
 
 #### ANE 適用性: **中〜高 — 訓練フェーズのみ GPU 必要**
 
-蒸留は GPU 上の訓練時テクニック。蒸留済み重みは通常の CoreML エクスポートで ANE に載る。ただし **EAGLE-3 → MTP へのピボットが進行中**であり、MTP ドラフターが高 acceptance を示せば DistillSpec は不要になる可能性。MTP の acceptance 率が低かった場合の保険として調査価値あり。
+蒸留は GPU 上の訓練時テクニック。蒸留済み重みは通常の CoreML エクスポートで ANE に載る。ただし MTP ドラフターが高 acceptance を示せば DistillSpec は不要になる可能性。MTP の acceptance 率が低かった場合の保険として調査価値あり。
 
 ### B.3 QuIP# — Sub-4-bit 量子化の再挑戦
 
@@ -426,33 +426,7 @@ iOS 27 で CoreML を置き換える「Core AI」フレームワークが発表�
 
 ---
 
-## Part E: 総合優先度評価
-
-### Tier 1: 即日〜1 週間で実装、リスク低
-
-| 施策 | 工数 | 期待効果 | リスク |
-|------|------|----------|--------|
-| Prompt Lookup Decoding (B.1) | 0.5 日 | 要約/QA で 2.4×、自由会話で 0× | ゼロ |
-| System Prompt KV 永続化 (A.3) | 0.5 日 | 2 ターン目以降 TTFT 2–5× 改善 | ゼロ |
-| 重要度ベース混合精度量子化 (A.2) | 1–2 日 | 品質改善 or サイズ 20–30% 削減 | 低 |
-
-### Tier 2: 1–2 週間、MTP/投機的デコーディング直結
-
-| 施策 | 工数 | 期待効果 | リスク |
-|------|------|----------|--------|
-| KV キャッシュ INT8 量子化 (A.1) | 2–3 日 | KV メモリ 50% 削減 → 長コンテキスト対応 | 品質検証必要 |
-| DistillSpec (B.2) | 2–3 日 | EAGLE-3 acceptance 0%→50%+ | MTP ピボット中なら不要 |
-| coremltools SDPA sliced_q パス (D.4) | 1 日 | ANE 34% 高速化、45% メモリ削減 | 低 |
-
-### Tier 3: 中期、アーキテクチャ変更
-
-| 施策 | 工数 | 期待効果 | リスク |
-|------|------|----------|--------|
-| Mirror SD (GPU draft + ANE verify) (D.3) | 3–5 日 | EAGLE-3 比 +30%、熱分散 | E2B では効果限定的 |
-| Mixed-bit palettization (感度別 2/4/6-bit) (B.3 代替) | 2–3 日 | モデルサイズ 30–40% 削減 | 品質検証必要 |
-| Apple 式 KV INT8 + LoRA 回復 (D.1) | 3–5 日 | KV 75% 削減 + 品質維持 | LoRA 訓練必要 |
-
-### 却下・優先度低
+## Part E: 却下・優先度低
 
 | 施策 | 理由 |
 |------|------|

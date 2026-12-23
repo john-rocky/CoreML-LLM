@@ -6,10 +6,10 @@
 ## 0. TL;DR
 
 - **Currently shipping:** INT4 palettize (per_grouped_channel, group_size=32) + experimental W8A8 via coremltools.
-- **Highest ROI next step:** SpinQuant (V6-6). Learned orthogonal rotations fold into weights → no runtime cost, ~+2% accuracy on W4.
-- **Second step:** COMPACT (ROUND7 top pick). Vocab + intermediate pruning. +2-3 tok/s @ 2K.
+- **Highest ROI next step:** SpinQuant. Learned orthogonal rotations fold into weights → no runtime cost, ~+2% accuracy on W4.
+- **Second step:** COMPACT (top pick). Vocab + intermediate pruning. +2-3 tok/s @ 2K.
 - **Dead ends:** LUT-GEMM-specific methods (ELUTQ, Vec-LUT) — no ANE primitive.
-- **ROUND7 winners unchanged:** COMPACT ★ > LaRoSA > SCAP > R-Sparse. Order: R7-1 → R7-4 → R7-3 → R7-2.
+- **Ranking:** COMPACT ★ > LaRoSA > SCAP > R-Sparse. Order: COMPACT → SCAP → LaRoSA → R-Sparse.
 
 ## 1. Classification matrix
 
@@ -34,8 +34,8 @@
 |---|---|---|---|---|---|
 | **COMPACT** ★ | Vocab + FFN pruning (structural) | ✅ Native | ✅ (calib) | +2-3 tok/s | [arxiv 2509.06836](https://arxiv.org/abs/2509.06836) |
 | **LaRoSA** | Layerwise rotated top-k sparsity | ⚠ Static mask variant needed | ✅ | +1.5-2.5 tok/s | [arxiv 2507.01299](https://arxiv.org/abs/2507.01299) |
-| **SCAP** | Per-layer statistical threshold | ⚠ Dynamic gating per token | ✅ (calib) | +0.5-1.5 tok/s | [arxiv 2412.07174](https://arxiv.org/abs/2412.07174); `repo-review/SCAP/` |
-| **R-Sparse** | SVD decompose + rank-sparse branch | ❌ Dispatch overhead | ✅ | +1-2 tok/s | [arxiv 2504.19449](https://arxiv.org/abs/2504.19449); `repo-review/R-Sparse/` |
+| **SCAP** | Per-layer statistical threshold | ⚠ Dynamic gating per token | ✅ (calib) | +0.5-1.5 tok/s | [arxiv 2412.07174](https://arxiv.org/abs/2412.07174) |
+| **R-Sparse** | SVD decompose + rank-sparse branch | ❌ Dispatch overhead | ✅ | +1-2 tok/s | [arxiv 2504.19449](https://arxiv.org/abs/2504.19449) |
 | **2:4 structured sparsity** | N:M pattern | ✅ (if NPU supports N:M) | ✅ | Unknown on ANE | NVIDIA Ampere introduced |
 | **Wanda** | Magnitude × activation | ✅ | ✅ | ~+0.5 tok/s | [arxiv 2306.11695](https://arxiv.org/abs/2306.11695) |
 | **SparseGPT** | Error-guided pruning | ✅ | ✅ | ~+1 tok/s | ICLR 2023 |
@@ -43,7 +43,7 @@
 
 ## 3. Key method deep-dives
 
-### 3.1 SpinQuant (V6-6 on our roadmap)
+### 3.1 SpinQuant
 
 **Paper:** Liu et al. May 2024. [arxiv 2405.16406](https://arxiv.org/abs/2405.16406).
 
@@ -60,7 +60,7 @@
 - Conversion: modify `conversion/build_w8a8_proper.py` or palettize path to multiply W by R.
 - Validation: argmax agreement on test prompts.
 
-### 3.2 QuaRot (V6-6 alt)
+### 3.2 QuaRot (alternative to SpinQuant)
 
 **Paper:** Ashkboos et al. Apr 2024. [arxiv 2404.00456](https://arxiv.org/abs/2404.00456).
 
@@ -68,9 +68,9 @@
 
 **Headline numbers:** W4A4 all-inclusive, 0.47 WikiText-2 PPL on LLaMA-2-70B. EuroSys 2025.
 
-**Vs SpinQuant:** Cheaper (no training), slightly less accurate. Worth A/B compared to V6-6 SpinQuant.
+**Vs SpinQuant:** Cheaper (no training), slightly less accurate. Worth A/B compared to SpinQuant.
 
-### 3.3 COMPACT (ROUND7 R7-1, top pick)
+### 3.3 COMPACT (top pick)
 
 **Paper:** Kwek & Yin Sep 2025. [arxiv 2509.06836](https://arxiv.org/abs/2509.06836).
 
@@ -81,16 +81,16 @@
 
 **ANE fit:** ✅ Static reduced-dim weights. Compiles clean via our existing `build_*.py`.
 
-**Our expected gains (from ROUND7):**
+**Our expected gains (from `ROUND7_FINDINGS.md`):**
 - chunk4 (lm_head-dominated): vocab 20-40% cut → ~0.5-1 tok/s @ 2K.
 - chunk2/3 (FFN-heavy): 20% intermediate cut → ~1.5-2 tok/s @ 2K.
 - Combined: **+2-3 tok/s @ 2K, +1.5-2 @ 8K**.
 
 **Effort:** 3-5 days. Offline calibration + 4-chunk re-conversion.
 
-**Top risk:** Repo not yet public. May need re-implementing calibration scoring from paper. Agent verification for Gemma 3 testing confirmed but E2B-specific not guaranteed.
+**Top risk:** Repo not yet public. May need re-implementing calibration scoring from paper. Gemma 3 testing confirmed, but E2B-specific not guaranteed.
 
-### 3.4 LaRoSA (R7-3)
+### 3.4 LaRoSA
 
 **Paper:** Liu et al. Jul 2025. [arxiv 2507.01299](https://arxiv.org/abs/2507.01299).
 
@@ -100,15 +100,13 @@
 
 **Expected gain:** Paper 1.30× GPU wall-clock on LLaMA-2-7B @ 40%. ANE static-mask variant: **+1.5-2.5 tok/s @ 2K** at 35% static sparsity.
 
-**Effort:** 4-5 days. Compose with V6-6 (shared rotation infrastructure).
+**Effort:** 4-5 days. Compose with SpinQuant (shared rotation infrastructure).
 
 **Risk:** Static-mask quality drop on Gemma 4 (untested). 1-day calibration PPL sweep first.
 
-### 3.5 SCAP (R7-4)
+### 3.5 SCAP
 
 **Paper:** Chua/Pan/Jain Dec 2024. [arxiv 2412.07174](https://arxiv.org/abs/2412.07174). NeurIPS 2024 ENLSP-IV Workshop (NOT main track).
-
-**Source:** `repo-review/SCAP/`
 
 **Mechanism:** Per-tensor (not per-channel) Mode-Centering. Compute mode of activation distribution (zero / median / KDE-peak), shift so sparsity threshold lands in high-density region.
 
@@ -122,13 +120,11 @@
 
 **Realistic effort:** 2.5-3 days (+0.5-1 day GeGLU integration testing).
 
-**ROUND7 claim +0.5-1.5 tok/s** is reasonable given Mode-Centering's modest effect on top of our existing INT4.
+**The +0.5-1.5 tok/s estimate** is reasonable given Mode-Centering's modest effect on top of our existing INT4.
 
-### 3.6 R-Sparse (R7-2)
+### 3.6 R-Sparse
 
 **Paper:** Zhang et al. ICLR 2025. [arxiv 2504.19449](https://arxiv.org/abs/2504.19449).
-
-**Source:** `repo-review/R-Sparse/`
 
 **Mechanism:** SVD decomposes each linear as `W = U·S·V^T`. At inference, activations split into:
 - **Sparse path:** top-k channels by magnitude scaled by singular values → direct linear
@@ -146,17 +142,17 @@
 
 **Realistic effort:** 4-5 days (+1 day prototype-one-layer risk check first).
 
-## 4. Our quantization roadmap reconciled
+## 4. Suggested order
 
 Per `docs/ROUND7_FINDINGS.md:238-261`:
 
 ### Proposed execution order
 
-1. **V6-6 SpinQuant or QuaRot** (1-2 weeks) — learned rotation pre-quant. Identity runtime. +2% accuracy on W4.
-2. **R7-1 COMPACT POC** (3-5 days) — post-training vocab + FFN pruning. +2-3 tok/s @ 2K.
-3. **R7-4 SCAP audit** (2-3 days) — only if R7-1 hasn't captured prunable neurons.
-4. **R7-3 LaRoSA static-mask** (4-5 days) — composes with V6-6 rotation infra.
-5. **R7-2 R-Sparse** (4-6 days) — last, highest infra risk.
+1. **SpinQuant or QuaRot** (1-2 weeks) — learned rotation pre-quant. Identity runtime. +2% accuracy on W4.
+2. **COMPACT POC** (3-5 days) — post-training vocab + FFN pruning. +2-3 tok/s @ 2K.
+3. **SCAP audit** (2-3 days) — only if COMPACT hasn't captured prunable neurons.
+4. **LaRoSA static-mask** (4-5 days) — composes with the SpinQuant/QuaRot rotation infra.
+5. **R-Sparse** (4-6 days) — last, highest infra risk.
 
 ### Aggregate if all land
 
@@ -173,10 +169,10 @@ Still short of LiteRT 56. Ceiling under "no Metal port, no fine-tune, no new dra
 
 ## 6. What NOT to pursue
 
-- **LUT-GEMM (ELUTQ, Vec-LUT):** No ANE LUT primitive. CPU/FPGA-oriented. Rejected ROUND7.
+- **LUT-GEMM (ELUTQ, Vec-LUT):** No ANE LUT primitive. CPU/FPGA-oriented. Rejected.
 - **2-bit QuIP#:** Vector LUT gather is ANE-hostile. Research-grade, not mobile production.
 - **FP4 / MXFP4:** Newer hardware-specific formats. ANE doesn't support natively.
-- **Online SVD methods (xKV, expected attention):** Cannot compile as static CoreML graph. Rejected ROUND7.
+- **Online SVD methods (xKV, expected attention):** Cannot compile as static CoreML graph. Rejected.
 
 ## 7. Unknowns worth resolving
 

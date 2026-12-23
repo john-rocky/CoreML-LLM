@@ -34,8 +34,7 @@ missing (e.g. a hand-assembled bundle), the app transparently falls
 back to a Swift-side 2×2 pool over the still-image encoder — correct
 but less faithful under motion.
 
-To rebuild `vision_video.mlmodelc` from source (Mac, ~5 min — full env
-details in `docs/VIDEO_PHASE2_CONTINUATION.md`):
+To rebuild `vision_video.mlmodelc` from source (Mac, ~5 min):
 
 ```bash
 uv venv --python 3.11 .venv-phase2

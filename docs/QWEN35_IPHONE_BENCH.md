@@ -20,16 +20,16 @@ The A18 Pro ANE is a different chip. This benchmark answers:
 
 ## Deploy steps
 
-**Prereqs**: Xcode 15+, iPhone 17 Pro (or any iOS 18+ device), Mac.
+**Prereqs**: Xcode 15+, iPhone 17 Pro (or any iOS 18+ device), Mac, Python 3.10.
 
 ### 1. Generate the mlpackage on Mac
 
-The fp16 mlpackage is already at `/tmp/qwen35_build_fwdsub/qwen3_5_0_8b_fp16_seq64.mlpackage`
-if you ran the conversion earlier this session. If not:
+If you already ran the conversion, the fp16 mlpackage is at
+`/tmp/qwen35_build_fwdsub/qwen3_5_0_8b_fp16_seq64.mlpackage`. If not:
 
 ```bash
 cd conversion
-/Users/$(whoami)/.pyenv/versions/3.10.13/envs/lama-cml/bin/python \
+python \
     test_qwen3_5_full_model_trace.py \
     --seq-len 64 --precision fp16 \
     --out-dir /tmp/qwen35_build_fwdsub
@@ -40,7 +40,7 @@ Expect ~2-4 minutes. Output: `/tmp/qwen35_build_fwdsub/qwen3_5_0_8b_fp16_seq64.m
 ### 2. Generate the oracle bundle
 
 ```bash
-/Users/$(whoami)/.pyenv/versions/3.10.13/envs/lama-cml/bin/python \
+python \
     conversion/export_oracle_for_ios.py
 ```
 
@@ -107,8 +107,8 @@ Device-side data points to collect:
 ## What to do with the results
 
 - **If A18 ANE top-1 ≥ 95%**: huge win, the Mac M4 ANE drift doesn't
-  generalize; proceed to Phase 4e-1 (full stateful decode converter) and
-  Phase 4e-4 (Swift generation loop).
+  generalize; proceed to the full stateful decode converter and
+  the Swift generation loop.
 - **If A18 ANE top-1 ≈ 80% similar to M4**: ANE fp16 ceiling is real for
   this architecture; either (a) invest in mixed-precision via
   MIL-graph-level intervention, or (b) ship the `CPU only` path with
@@ -116,7 +116,7 @@ Device-side data points to collect:
 - **If A18 ANE top-1 < 70%**: A18 ANE has stricter fp16 behavior than M4;
   same options as above, tipped toward option (b).
 
-## Decode benchmark (Phase 4e-1)
+## Decode benchmark
 
 A second benchmark screen measures the **stateful decode** path — the
 per-token auto-regressive step used during text generation. This is
@@ -134,7 +134,7 @@ runtime predict, zero-init states, HF recurrent oracle):
 
 1. Build the decode mlpackage:
    ```bash
-   /Users/$(whoami)/.pyenv/versions/3.10.13/envs/lama-cml/bin/python \
+   python \
        conversion/test_qwen3_5_full_decode_trace.py \
        --out-dir /tmp/qwen35_build_decode
    ```
@@ -148,14 +148,14 @@ runtime predict, zero-init states, HF recurrent oracle):
 
 **Decision rule** for the decode benchmark:
 - If CPU-only tok/s on A18 Pro >= 56.5 → **shipping path found** (CPU fp16
-  clears LiteRT without needing ANE). Proceed to Phase 4e-2 (prefill
-  state export) + 4e-4 (Swift generation loop).
+  clears LiteRT without needing ANE). Proceed to prefill
+  state export and the Swift generation loop.
 - If CPU-only < 56.5 but CPU+ANE top-1 recovers on A18 → invest in ANE
   drift investigation (a win doubles as speed + accuracy).
 - If both fall short → consider INT4 weight-only (with relaxed kmeans
   settings) to shrink memory and cache-miss overhead.
 
-## End-to-end generation (Phase 4e-2 + 4e-4)
+## End-to-end generation
 
 A third screen **Qwen3.5-0.8B end-to-end generate** runs the full
 prefill → decode pipeline with state passing. This produces generated
@@ -168,7 +168,7 @@ get IDs out).
 
    ```bash
    cd conversion
-   /Users/$(whoami)/.pyenv/versions/3.10.13/envs/lama-cml/bin/python \
+   python \
        test_qwen3_5_full_prefill_stateful.py \
        --seq-len 64 --out-dir /tmp/qwen35_build_prefill_stateful
    ```
@@ -208,7 +208,7 @@ prefill; on long outputs it approaches decode rate.
 ## Known limitations of this harness
 
 - Measures **prefill only** (seq=64 fixed). Generation requires the decode
-  converter (Phase 4e-1) which is not in this build.
+  converter, which is not in this build.
 - Cos measured at **last position only** (keeps the JSON bundle small at
   6 MB). Per-position worst-pos drift on Mac uses all positions, so
   A18 worst-pos numbers here aren't directly comparable to the

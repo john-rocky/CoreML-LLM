@@ -27,7 +27,7 @@ From `conversion/models/gemma4.py:70-77` and `gemma4_swa_chunks.py`:
 
 ## Where Gemma 4 hurts
 
-From `docs/SPEED_8K.md` and `docs/HANDOFF.md:145`:
+From `docs/SPEED_8K.md`:
 
 - **ctx=2048 → 31.4 tok/s** decode, iPhone 17 Pro ANE
 - **ctx=8192 → 14.9 tok/s** — 2.1× regression from 2K to 8K
@@ -192,4 +192,3 @@ rotating to the other 5).
 - `docs/SPEED_8K.md` — the measurement baseline for chunk2's
   2.96 ms/full-layer figure.
 - `docs/EXPERIMENTS.md` WFA section — quality regression narrative.
-- `docs/HANDOFF.md:145` — ctx=8K / 14.9 tok/s shipping number.

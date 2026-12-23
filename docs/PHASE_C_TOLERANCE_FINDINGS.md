@@ -1,7 +1,6 @@
-# Phase C — Output-space tolerance (Track A) findings
+# Phase C — Output-space tolerance findings
 
-**Status:** 2026-04-15 — measured. Track B (this PR,
-`feat/c0-verify-logits-output`) exposed `logits_fp16` on the verify
+**Status:** 2026-04-15 — measured. `logits_fp16` was exposed on the verify
 chunk 4 mlpackage and re-compiled into a separate staging directory
 (`staging-2k-fast-prefill-tol/`). The Swift `--tolerance N` path that
 was code-ready in PR #73 is now active.
@@ -31,10 +30,6 @@ Conclusion: **tolerance alone cannot unblock Phase C.** The
 bench-vs-live gap diagnosed in PHASE_B_V4_CHAIN_FINDINGS is not a
 "top-N vs top-1" problem — the drafter's proposal is far from verify's
 argmax *and* its top-N under fp16 batched verify_qK.
-
-Next lever to try: Track B's fp32 upcast or the 11c
-decode-verify re-normalisation. Shelving this branch is the most
-likely outcome once those numbers land.
 
 ## Methodology
 
@@ -114,28 +109,21 @@ summary   suffix-scan           1.00        2.02          +1.02
 - **Chat is flat.** CV chain already matches oracle at 2.31 — there
   is no gap for tolerance to close.
 
-## Next steps
+## Conclusion
 
-1. **Do not ship tolerance as the Phase C fix.** The data is
-   unambiguous: no configuration of tolerance-2 (and by extrapolation
-   tolerance-3) reaches the 2.6 bar on ≥ 2 of {code, qa, summary}.
-2. **Hand the baton back to Track B** (fp32 verify upcast): if
-   fp32-upcast verify closes the gap, Phase C unblocks via
-   numerical-precision fix, not measurement-space loosening.
-3. **If fp32 upcast also fails**, the residual gap is either item
-   11c decode-verify drift (revisit the 11c harness in
-   `docs/MEASURE_VERIFY_DRIFT_HANDOFF.md`) or a deeper batched
-   verify_qK content-sensitivity that needs a different speculative
-   architecture (e.g. Mirror SD or Medusa-style heads).
-4. **Archive this measurement** — the v6 JSON is committed as
-   `eval/accept-rate-bench-v6-tolerance.json` for future reference.
+**Tolerance is not the Phase C fix.** The data is
+unambiguous: no configuration of tolerance-2 (and by extrapolation
+tolerance-3) reaches the 2.6 bar on ≥ 2 of {code, qa, summary}.
+
+If an fp32 verify upcast does not close the gap either, the residual
+gap is either decode-verify drift or a deeper batched
+verify_qK content-sensitivity that needs a different speculative
+architecture (e.g. Mirror SD or Medusa-style heads).
 
 ## References
 
-- `docs/NEXT_SESSION_C0.md` §"Track A — loosen" — original plan.
 - `docs/PHASE_B_V4_CHAIN_FINDINGS.md` — v4 baseline numbers and
   batched-verify-drift mechanism.
-- `docs/PHASE_B_DECISION.md` — why chain mode matters.
 - `conversion/build_verify_chunk4_only.py` — focused re-export of
   verify chunk 4 with the new `logits_fp16` output (this PR).
 - `eval/accept-rate-bench-v6-tolerance.json` — raw histograms.
