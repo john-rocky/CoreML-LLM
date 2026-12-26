@@ -167,6 +167,7 @@ def _write_rope(out_dir: str, text_cfg: dict, ctx_length: int) -> None:
         full_head_dim=text_cfg.get("global_head_dim", 512),
         sliding_theta=float(s_rope.get("rope_theta", 10000.0)),
         full_theta=float(f_rope.get("rope_theta", 1_000_000.0)),
+        full_partial_rotary_factor=float(f_rope.get("partial_rotary_factor", 0.25)),
         dtype=torch.float16,
     )
     for name, arr in tables.items():

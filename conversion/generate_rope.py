@@ -21,6 +21,13 @@ import numpy as np
 import torch
 
 
+def full_attention_inv_freq(head_dim: int, theta: float, partial_rotary_factor: float):
+    """Scale frequencies by the full head width, but leave the unrotated pairs at zero."""
+    inv_freq = 1.0 / (theta ** (torch.arange(0, head_dim, 2).float() / head_dim))
+    inv_freq[int(head_dim * partial_rotary_factor // 2):] = 0
+    return inv_freq
+
+
 def generate_rope_tables(
     max_positions: int = 32768,
     sliding_head_dim: int = 256,
@@ -28,6 +35,7 @@ def generate_rope_tables(
     sliding_theta: float = 10000.0,
     full_theta: float = 1000000.0,
     dtype=torch.float16,
+    full_partial_rotary_factor: float = 0.25,
 ):
     """Generate RoPE cos/sin tables matching Gemma 4 config."""
     t = torch.arange(max_positions).float()
@@ -39,8 +47,7 @@ def generate_rope_tables(
     emb_s = torch.cat((freqs_s, freqs_s), dim=-1)  # (max_pos, 256)
 
     # Full attention RoPE (proportional, theta=1M, head_dim=512)
-    hd_f = full_head_dim
-    inv_freq_f = 1.0 / (full_theta ** (torch.arange(0, hd_f, 2).float() / hd_f))
+    inv_freq_f = full_attention_inv_freq(full_head_dim, full_theta, full_partial_rotary_factor)
     freqs_f = torch.einsum("i,j->ij", t, inv_freq_f)
     emb_f = torch.cat((freqs_f, freqs_f), dim=-1)  # (max_pos, 512)
 

@@ -186,6 +186,7 @@ def _write_rope(bundle_dir: str, text_cfg: dict, ctx_length: int) -> None:
         full_head_dim=head_dim,
         sliding_theta=rope_theta_local,
         full_theta=rope_theta_global,
+        full_partial_rotary_factor=1.0,  # Gemma 3 rotates the entire head.
         dtype=torch.float16,
     )
     for name, arr in tables.items():

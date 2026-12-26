@@ -30,6 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from ane_ops import MODEL_DTYPE, ANERMSNorm, InModelArgmax, apply_rotary_pos_emb
 from base_model import ModelConfig
+from generate_rope import full_attention_inv_freq
 
 
 class Gemma4Config:
@@ -204,10 +205,8 @@ class Gemma4Model(nn.Module):
         self.register_buffer("sin_sliding", emb_s.sin().to(MODEL_DTYPE))
 
         # Full attention RoPE (proportional, theta=1M, head_dim=global_head_dim=512)
-        # HF uses global_head_dim for inv_freq: 512/2=256 frequencies
-        # partial_rotary_factor is NOT used for inv_freq computation in proportional mode
-        hd_f = config.global_head_dim  # 512
-        inv_freq_f = 1.0 / (config.full_rope_theta ** (torch.arange(0, hd_f, 2).float() / hd_f))
+        hd_f = config.global_head_dim
+        inv_freq_f = full_attention_inv_freq(hd_f, config.full_rope_theta, config.full_partial_rotary_factor)
         freqs_f = torch.einsum("i,j->ij", t, inv_freq_f)
         emb_f = torch.cat((freqs_f, freqs_f), dim=-1)  # (max_len, 512)
         self.register_buffer("cos_full", emb_f.cos().to(MODEL_DTYPE))
