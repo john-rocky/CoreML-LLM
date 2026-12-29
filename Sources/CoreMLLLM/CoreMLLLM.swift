@@ -1062,10 +1062,10 @@ public final class CoreMLLLM: @unchecked Sendable {
                         if !prefillReady, tokens.count >= 64 {
                             print("[Load] prefill chunks not ready — using decode-loop prefill for \(tokens.count) tok (avoids multi-s await)")
                         }
-                        let prefillLen = prefillReady ? min(tokens.count, engine.prefillN) : 0
-                        let useHybrid = prefillReady && prefillLen > 0
+                        let plan = Gemma4Prefill(count: tokens.count, window: engine.config.slidingWindow)
+                        let prefillLen = prefillReady ? plan.prefix(capacity: engine.prefillN) : 0
 
-                        if useHybrid {
+                        if prefillLen > 0 {
                             try autoreleasepool {
                                 let batch = Array(tokens[0..<prefillLen])
                                 nextID = try engine.runPrefill(
@@ -1073,7 +1073,8 @@ public final class CoreMLLLM: @unchecked Sendable {
                                     imageFeatures: imgFeats,
                                     imageNumTokens: imgTokenLimit,
                                     audioFeatures: audFeats,
-                                    audioNumTokens: audTokenCount
+                                    audioNumTokens: audTokenCount,
+                                    kvOnly: plan.kvOnly(end: prefillLen)
                                 )
                             }
                             imageIdx = tokens[0..<prefillLen].filter {
@@ -1081,33 +1082,16 @@ public final class CoreMLLLM: @unchecked Sendable {
                             }.count
                             audioIdx = tokens[0..<prefillLen].filter { $0 == AUDIO_TOKEN_ID }.count
                             engine.currentPosition = prefillLen
-
-                            for step in prefillLen..<tokens.count {
-                                try Task.checkCancellation()
-                                let tid = tokens[step]
-                                try autoreleasepool {
-                                    if let emb = multimodalEmbedding(for: tid) {
-                                        nextID = try engine.predictStep(tokenID: 0, position: step,
-                                                                         imageEmbedding: emb)
-                                    } else {
-                                        nextID = try engine.predictStep(tokenID: tid, position: step)
-                                    }
-                                }
-                                engine.currentPosition = step + 1
+                        }
+                        for step in prefillLen..<tokens.count {
+                            try Task.checkCancellation()
+                            let tid = tokens[step]
+                            try autoreleasepool {
+                                let emb = multimodalEmbedding(for: tid)
+                                nextID = try engine.predictStep(tokenID: emb == nil ? tid : 0, position: step,
+                                    imageEmbedding: emb, kvOnly: plan.kvOnly(end: step + 1))
                             }
-                        } else {
-                            for (step, tid) in tokens.enumerated() {
-                                try Task.checkCancellation()
-                                try autoreleasepool {
-                                    if let emb = multimodalEmbedding(for: tid) {
-                                        nextID = try engine.predictStep(tokenID: 0, position: step,
-                                                                         imageEmbedding: emb)
-                                    } else {
-                                        nextID = try engine.predictStep(tokenID: tid, position: step)
-                                    }
-                                }
-                                engine.currentPosition = step + 1
-                            }
+                            engine.currentPosition = step + 1
                         }
 
                         // Decode loop with tok/s tracking. Per-architecture
@@ -1423,27 +1407,21 @@ public final class CoreMLLLM: @unchecked Sendable {
         self.lastEmittedTokenIDs = []
 
         var nextID = 0
-        let prefillLen = min(tokens.count, engine.prefillN)
-        let useHybrid = engine.hasPrefill && prefillLen > 0
-        if useHybrid {
+        let plan = Gemma4Prefill(count: tokens.count, window: engine.config.slidingWindow)
+        let prefillLen = engine.hasPrefill ? plan.prefix(capacity: engine.prefillN) : 0
+        if prefillLen > 0 {
             try autoreleasepool {
                 let batch = Array(tokens[0..<prefillLen])
-                nextID = try engine.runPrefill(tokenIDs: batch)
+                nextID = try engine.runPrefill(tokenIDs: batch, kvOnly: plan.kvOnly(end: prefillLen))
             }
             engine.currentPosition = prefillLen
-            for step in prefillLen..<tokens.count {
-                try autoreleasepool {
-                    nextID = try engine.predictStep(tokenID: tokens[step], position: step)
-                }
-                engine.currentPosition = step + 1
+        }
+        for step in prefillLen..<tokens.count {
+            try autoreleasepool {
+                nextID = try engine.predictStep(tokenID: tokens[step], position: step,
+                                                kvOnly: plan.kvOnly(end: step + 1))
             }
-        } else {
-            for (step, tid) in tokens.enumerated() {
-                try autoreleasepool {
-                    nextID = try engine.predictStep(tokenID: tid, position: step)
-                }
-                engine.currentPosition = step + 1
-            }
+            engine.currentPosition = step + 1
         }
         return (tokens.map { Int32($0) }, Int32(nextID))
     }
