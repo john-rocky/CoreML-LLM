@@ -12,6 +12,8 @@ If you need a Core AI `.aimodel` or want a custom model behind Apple's `Language
 
 CoreML-LLM remains the Core ML path documented below, with iOS 18+ / macOS 15+ support. Choose the runtime using your deployment target, model availability, and measurements on the target device.
 
+To run Gemma 4 E2B with photos and audio on the GPU instead of the Neural Engine, see [swift-litert-lm](https://github.com/john-rocky/swift-litert-lm).
+
 ## Use in your app
 
 Add the package, name a model, generate.
