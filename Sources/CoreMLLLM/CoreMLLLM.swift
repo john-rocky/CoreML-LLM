@@ -267,7 +267,7 @@ public final class CoreMLLLM: @unchecked Sendable {
                     let modelTag = directory.lastPathComponent.isEmpty
                         ? "default" : directory.lastPathComponent
                     let cacheDir = cachesDir
-                        .appendingPathComponent("coreml-llm-prefix-cache")
+                        .appendingPathComponent("coreml-llm-prefix-cache-rope64")
                         .appendingPathComponent(modelTag)
                     let capStr = ProcessInfo.processInfo
                         .environment["LLM_PREFIX_CACHE_MB"]

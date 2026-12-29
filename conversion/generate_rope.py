@@ -15,10 +15,24 @@ Generates:
 """
 
 import argparse
+import math
 import os
 
 import numpy as np
 import torch
+
+
+def proportional_inv_freq(head_dim: int, theta: float, partial_rotary_factor: float = 1.0,
+                          factor: float = 1.0):
+    if head_dim <= 0 or head_dim % 2 or not 0 <= partial_rotary_factor <= 1:
+        raise ValueError("Expected an even head width and a rotary fraction in [0, 1]")
+    if not all(math.isfinite(x) and x > 0 for x in (theta, factor)):
+        raise ValueError("Expected positive finite theta and factor")
+    # Partial rotation limits the pair count while the exponent uses the full head width.
+    pairs = int(partial_rotary_factor * head_dim // 2)
+    inv_freq = torch.zeros(head_dim // 2, dtype=torch.float32)
+    inv_freq[:pairs] = 1.0 / (theta ** (torch.arange(0, 2 * pairs, 2).float() / head_dim))
+    return inv_freq / factor
 
 
 def generate_rope_tables(
@@ -28,8 +42,10 @@ def generate_rope_tables(
     sliding_theta: float = 10000.0,
     full_theta: float = 1000000.0,
     dtype=torch.float16,
+    full_partial_rotary_factor: float = 1.0,
+    full_factor: float = 1.0,
 ):
-    """Generate RoPE cos/sin tables matching Gemma 4 config."""
+    """Generate both tables. Published Gemma 4 uses full_partial_rotary_factor=0.25."""
     t = torch.arange(max_positions).float()
 
     # Sliding attention RoPE (full rotation, theta=10000, head_dim=256)
@@ -39,8 +55,7 @@ def generate_rope_tables(
     emb_s = torch.cat((freqs_s, freqs_s), dim=-1)  # (max_pos, 256)
 
     # Full attention RoPE (proportional, theta=1M, head_dim=512)
-    hd_f = full_head_dim
-    inv_freq_f = 1.0 / (full_theta ** (torch.arange(0, hd_f, 2).float() / hd_f))
+    inv_freq_f = proportional_inv_freq(full_head_dim, full_theta, full_partial_rotary_factor, full_factor)
     freqs_f = torch.einsum("i,j->ij", t, inv_freq_f)
     emb_f = torch.cat((freqs_f, freqs_f), dim=-1)  # (max_pos, 512)
 
@@ -63,7 +78,7 @@ def main():
     os.makedirs(args.output, exist_ok=True)
 
     print(f"Generating RoPE tables for {args.max_positions} positions...")
-    tables = generate_rope_tables(max_positions=args.max_positions)
+    tables = generate_rope_tables(max_positions=args.max_positions, full_partial_rotary_factor=0.25)
 
     total_bytes = 0
     for name, arr in tables.items():

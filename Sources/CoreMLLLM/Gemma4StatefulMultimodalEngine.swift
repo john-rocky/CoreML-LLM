@@ -251,12 +251,7 @@ public final class Gemma4StatefulMultimodalEngine {
         sinSlidingTable = try? Data(
             contentsOf: modelDirectory.appendingPathComponent("sin_sliding.npy"),
             options: .mappedIfSafe)
-        cosFullTable = try? Data(
-            contentsOf: modelDirectory.appendingPathComponent("cos_full.npy"),
-            options: .mappedIfSafe)
-        sinFullTable = try? Data(
-            contentsOf: modelDirectory.appendingPathComponent("sin_full.npy"),
-            options: .mappedIfSafe)
+        (cosFullTable, sinFullTable) = try loadGemma4FullRoPE(in: modelDirectory, rows: mc.contextLength)
 
         let ctx = mc.contextLength
         let W = mc.slidingWindow

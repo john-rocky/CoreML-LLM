@@ -11,12 +11,6 @@
 //   chunk_3.mlpackage  stateless, reads kv13/14 (KV-shared layers)
 //   chunk_4.mlpackage  stateless, reads kv13/14 + lm_head + argmax
 //
-// Sidecars (embed_tokens_q8.bin, embed_tokens_per_layer_q8.bin,
-// per_layer_projection.bin, cos_sliding.npy / sin_sliding.npy /
-// cos_full.npy / sin_full.npy, model_config.json) are reused unchanged
-// from the existing v1.4.0 build pipeline. The engine reads them via
-// the same EmbeddingLookup helper ChunkedEngine uses.
-//
 // Sliding KV is a ring buffer: writes go to slot
 // `ring_pos = current_pos % W` (Swift precomputes; the chunk graphs
 // take it as a separate int32 input). The matching causal mask is
@@ -164,6 +158,7 @@ public final class Gemma4StatefulEngine {
         modelDir = modelDirectory
         let mc = try ModelConfig.load(from: modelDirectory)
         modelConfig = mc
+        (cosFullTable, sinFullTable) = try loadGemma4FullRoPE(in: modelDirectory, rows: mc.contextLength)
 
         let mcfg = MLModelConfiguration()
         mcfg.computeUnits = cfg.computeUnits
@@ -231,12 +226,6 @@ public final class Gemma4StatefulEngine {
                 options: .mappedIfSafe)
             sinSlidingTable = try? Data(
                 contentsOf: modelDirectory.appendingPathComponent("sin_sliding.npy"),
-                options: .mappedIfSafe)
-            cosFullTable = try? Data(
-                contentsOf: modelDirectory.appendingPathComponent("cos_full.npy"),
-                options: .mappedIfSafe)
-            sinFullTable = try? Data(
-                contentsOf: modelDirectory.appendingPathComponent("sin_full.npy"),
                 options: .mappedIfSafe)
             let ctx = mc.contextLength
             let W = mc.slidingWindow
@@ -340,12 +329,6 @@ public final class Gemma4StatefulEngine {
             options: .mappedIfSafe)
         sinSlidingTable = try? Data(
             contentsOf: modelDirectory.appendingPathComponent("sin_sliding.npy"),
-            options: .mappedIfSafe)
-        cosFullTable = try? Data(
-            contentsOf: modelDirectory.appendingPathComponent("cos_full.npy"),
-            options: .mappedIfSafe)
-        sinFullTable = try? Data(
-            contentsOf: modelDirectory.appendingPathComponent("sin_full.npy"),
             options: .mappedIfSafe)
 
         // Allocate reusable mask + position scratch.

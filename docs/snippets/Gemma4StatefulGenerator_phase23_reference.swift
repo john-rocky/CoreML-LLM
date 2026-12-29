@@ -169,12 +169,10 @@ final class Gemma4StatefulGenerator {
                 sinSlidingTable[t * cfg.headDim + i + halfS] = s
             }
         }
-        // Full RoPE: proportional, theta=1M, head_dim=512.
-        // partial_rotary_factor=0.25 → only first 128 dims are rotated; rest 0/1
-        // (handled by the model graph, we still emit the full 512-wide table).
+        // Zero frequencies keep the remaining 192 pairs unchanged in the graph.
         let halfF = cfg.globalHeadDim / 2
         var invFreqF = [Float](repeating: 0, count: halfF)
-        for i in 0..<halfF {
+        for i in 0..<Int(Float(halfF) * cfg.fullPartialRotaryFactor) {
             invFreqF[i] = 1.0 / powf(cfg.fullRopeTheta,
                                      Float(2 * i) / Float(cfg.globalHeadDim))
         }

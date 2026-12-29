@@ -158,7 +158,7 @@ scale = 1.0  # QK norm handles scaling
 Every 5th layer uses full attention (head_dim=512), others use sliding attention (head_dim=256).
 
 - **Different RoPE**: sliding uses theta=10,000; full uses theta=1,000,000
-- **Full attention RoPE**: Uses `global_head_dim=512` for inv_freq computation (NOT `partial_rotary_factor * global_head_dim`)
+- **Full attention RoPE** uses `global_head_dim=512` as the exponent denominator. With `partial_rotary_factor=0.25`, the first 64 of 256 pairs rotate and the other 192 have zero frequency.
 - **KV cache**: Padded to max(head_dim)=512 for unified storage; trimmed to actual head_dim for attention
 
 #### 3. KV Cache Sharing

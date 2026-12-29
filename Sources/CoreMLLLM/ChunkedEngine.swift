@@ -722,8 +722,13 @@ final class ChunkedEngine {
         // RoPE tables
         let cosS = try? Data(contentsOf: directory.appendingPathComponent("cos_sliding.npy"), options: .mappedIfSafe)
         let sinS = try? Data(contentsOf: directory.appendingPathComponent("sin_sliding.npy"), options: .mappedIfSafe)
-        let cosF = try? Data(contentsOf: directory.appendingPathComponent("cos_full.npy"), options: .mappedIfSafe)
-        let sinF = try? Data(contentsOf: directory.appendingPathComponent("sin_full.npy"), options: .mappedIfSafe)
+        let cosF, sinF: Data?
+        if config.architecture == "gemma4" {
+            (cosF, sinF) = try loadGemma4FullRoPE(in: directory, rows: config.contextLength)
+        } else {
+            cosF = try? Data(contentsOf: directory.appendingPathComponent("cos_full.npy"), options: .mappedIfSafe)
+            sinF = try? Data(contentsOf: directory.appendingPathComponent("sin_full.npy"), options: .mappedIfSafe)
+        }
 
         // Prefill N: read from model input shape or default 512
         // Fallback default matches v1.2.0+ ship (PREFILL_N=1024). Older
