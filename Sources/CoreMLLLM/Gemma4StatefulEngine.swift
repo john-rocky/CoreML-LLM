@@ -21,7 +21,7 @@
 //  - cross-turn KV reuse via LCP-match (Phase 2a, b5fef64)
 //  - multifunction `prefill_bN` (Phase 2b) — when the loaded mlpackages
 //    carry a `prefill_b<T>` function on every chunk, prefill batches T
-//    tokens inside the initial sliding window, then uses T=1.
+//    tokens; past the sliding window only for T <= 8, else T=1 there.
 //  - T=1 decode loop (multifunction decode is not pursued — decode is
 //    bandwidth-bound, batching gives no win)
 //  - text-only (vision/audio stays on the existing CoreMLLLM path)
@@ -677,15 +677,15 @@ public final class Gemma4StatefulEngine {
             to: UInt16.self, capacity: T * ctx)
         let ms = batchMaskSliding!.dataPointer.bindMemory(
             to: UInt16.self, capacity: T * W)
+        let plan = Gemma4Prefill(count: startPos + T, window: W)
         for t in 0..<T {
             let p = startPos + t
             // Full mask row: positions [0, p] valid.
             let full = min(max(p, 0), ctx - 1)
             for i in 0..<ctx { mf[t * ctx + i] = i <= full ? 0 : neg }
-            // Sliding LEFT-aligned: first (p+1) slots valid for p<W,
-            // all W for p>=W. (Same rule as the T=1 path.)
-            let valid = min(p + 1, W)
-            for i in 0..<W { ms[t * W + i] = i < valid ? 0 : neg }
+            // The whole write is in the ring before attention, so later tokens are hidden.
+            let hidden = plan.hiddenSlots(position: p, end: startPos + T)
+            for i in 0..<W { ms[t * W + i] = hidden.contains(i) ? neg : 0 }
         }
     }
 

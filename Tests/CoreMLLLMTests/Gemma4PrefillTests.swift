@@ -14,8 +14,29 @@ final class Gemma4PrefillTests: XCTestCase {
                     let end = plan.batchEnd(from: start, width: t)
                     XCTAssertEqual((end - start) % t, 0)
                     XCTAssertGreaterThanOrEqual(end, start)
-                    XCTAssertLessThanOrEqual(end, max(start, min(n, 512)))
-                    XCTAssertGreaterThan(end + t, min(n, 512))
+                    let limit = t > 8 ? 512 : start % t == 0 ? n : (start / 512 + 1) * 512
+                    XCTAssertLessThanOrEqual(end, max(start, min(n, limit)))
+                    XCTAssertGreaterThan(end + t, min(n, limit))
+                }
+            }
+        }
+    }
+
+    /// Replays the writes on a real ring: no token sees a later one, and at most width - 1 of the oldest keys are missing.
+    func testRingKeys() {
+        for (w, t, start, n) in [(16, 4, 0, 61), (16, 8, 0, 64), (512, 8, 0, 2000), (512, 4, 700, 1500), (512, 16, 0, 700), (512, 8, 515, 1100)] {
+            let plan = Gemma4Prefill(count: n, window: w)
+            let end = plan.batchEnd(from: start, width: t)
+            var ring = [Int?](repeating: nil, count: w)
+            for p in 0..<start { ring[p % w] = p }
+            for first in stride(from: start, to: end, by: t) {
+                XCTAssertLessThanOrEqual(first % w + t, w)
+                for p in first..<(first + t) { ring[p % w] = p }
+                for p in first..<(first + t) {
+                    let hidden = plan.hiddenSlots(position: p, end: first + t)
+                    let keys = (0..<w).filter { !hidden.contains($0) }.compactMap { ring[$0] }.sorted()
+                    let oldest = p < w ? 0 : first + t - w
+                    XCTAssertEqual(keys, Array(oldest...p), "window \(w), width \(t), position \(p)")
                 }
             }
         }
@@ -32,8 +53,8 @@ final class Gemma4PrefillTests: XCTestCase {
     }
 
     func testMixedAttention() {
-        checkAttention(w: 8, t: 4, n: 25)
-        checkAttention(w: 512, t: 8, n: 700)
+        checkAttention(w: 32, t: 16, n: 90)
+        checkAttention(w: 512, t: 16, n: 700)
     }
 
     private func checkAttention(w: Int, t: Int, n: Int) {
