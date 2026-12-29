@@ -1143,12 +1143,12 @@ public final class ModelDownloader: NSObject {
         isDownloading = false
         isPaused = false
         downloadingModelId = nil
-        progress = 1.0
-        status = "Ready"
-
         if let url = localModelURL(for: model) {
+            progress = 1.0
+            status = "Ready"
             downloadContinuation?.resume(returning: url)
         } else {
+            status = "Extraction failed"
             downloadContinuation?.resume(throwing: DownloadError.extractionFailed)
         }
         downloadContinuation = nil
@@ -1897,71 +1897,11 @@ public final class ModelDownloader: NSObject {
         proc.standardError = FileHandle.nullDevice
         try proc.run()
         proc.waitUntilExit()
+        guard proc.terminationStatus == 0 else { throw DownloadError.extractionFailed }
         #else
-        // iOS (device + simulator), visionOS, tvOS, watchOS — Foundation's
-        // `Process` is macOS-only, so unzip ourselves via the ZIP central
-        // directory. Previously this branch used `#if targetEnvironment(simulator)
-        // || os(macOS)` which broke iOS Simulator builds with "cannot find
-        // 'Process' in scope".
         try extractZipNative(from: zipURL, to: destDir)
         #endif
     }
-
-    #if !os(macOS)
-    private func extractZipNative(from zipURL: URL, to destDir: URL) throws {
-        let data = try Data(contentsOf: zipURL)
-        guard data.count > 22 else { throw DownloadError.extractionFailed }
-
-        func readUInt16LE(at offset: Int) throws -> UInt16 {
-            guard offset >= 0, offset + 1 < data.count else {
-                throw DownloadError.extractionFailed
-            }
-            return UInt16(data[offset])
-                | (UInt16(data[offset + 1]) << 8)
-        }
-
-        func readUInt32LE(at offset: Int) throws -> UInt32 {
-            guard offset >= 0, offset + 3 < data.count else {
-                throw DownloadError.extractionFailed
-            }
-            return UInt32(data[offset])
-                | (UInt32(data[offset + 1]) << 8)
-                | (UInt32(data[offset + 2]) << 16)
-                | (UInt32(data[offset + 3]) << 24)
-        }
-
-        var eocdOffset = data.count - 22
-        while eocdOffset >= 0 {
-            if data[eocdOffset] == 0x50 && data[eocdOffset+1] == 0x4B &&
-               data[eocdOffset+2] == 0x05 && data[eocdOffset+3] == 0x06 { break }
-            eocdOffset -= 1
-        }
-        guard eocdOffset >= 0 else { throw DownloadError.extractionFailed }
-        let cdOffset = Int(try readUInt32LE(at: eocdOffset + 16))
-        let cdCount = Int(try readUInt16LE(at: eocdOffset + 10))
-        var pos = cdOffset
-        for _ in 0..<cdCount {
-            guard data[pos] == 0x50, data[pos+1] == 0x4B else { break }
-            let uncompSize = Int(try readUInt32LE(at: pos + 24))
-            let nameLen = Int(try readUInt16LE(at: pos + 28))
-            let extraLen = Int(try readUInt16LE(at: pos + 30))
-            let commentLen = Int(try readUInt16LE(at: pos + 32))
-            let localOffset = Int(try readUInt32LE(at: pos + 42))
-            let name = String(data: data[pos+46..<pos+46+nameLen], encoding: .utf8) ?? ""
-            let destPath = destDir.appendingPathComponent(name)
-            if name.hasSuffix("/") {
-                try fileManager.createDirectory(at: destPath, withIntermediateDirectories: true)
-            } else {
-                try fileManager.createDirectory(at: destPath.deletingLastPathComponent(), withIntermediateDirectories: true)
-                let lnl = Int(try readUInt16LE(at: localOffset + 26))
-                let lel = Int(try readUInt16LE(at: localOffset + 28))
-                let ds = localOffset + 30 + lnl + lel
-                try Data(data[ds..<ds+uncompSize]).write(to: destPath)
-            }
-            pos += 46 + nameLen + extraLen + commentLen
-        }
-    }
-    #endif
 
     /// Files inside an mlmodelc that CoreML doesn't require to load the model.
     /// A 404 on these shouldn't abort the whole download — the upload process
@@ -2074,10 +2014,22 @@ extension ModelDownloader: URLSessionDownloadDelegate {
             if isZip {
                 self.status = "Extracting..."
                 DispatchQueue.global(qos: .userInitiated).async {
-                    try? self.unzipFile(destFile, to: dest)
+                    let result = Result { try self.unzipFile(destFile, to: dest) }
                     try? self.fileManager.removeItem(at: destFile)
                     DispatchQueue.main.async {
-                        self.fillDownloadSlots()
+                        guard self.isDownloading, self.destDir == dest else { return }
+                        switch result {
+                        case .success:
+                            self.fillDownloadSlots()
+                        case .failure(let error):
+                            self.isDownloading = false
+                            self.isPaused = false
+                            self.downloadingModelId = nil
+                            self.status = "Extraction failed"
+                            self.cleanupPersistedState()
+                            self.downloadContinuation?.resume(throwing: error)
+                            self.downloadContinuation = nil
+                        }
                     }
                 }
             } else {
@@ -2136,16 +2088,6 @@ extension ModelDownloader: URLSessionDownloadDelegate {
         DispatchQueue.main.async { [weak self] in
             self?.backgroundCompletionHandler?()
             self?.backgroundCompletionHandler = nil
-        }
-    }
-}
-
-public enum DownloadError: LocalizedError {
-    case invalidURL, extractionFailed
-    public var errorDescription: String? {
-        switch self {
-        case .invalidURL: return "Invalid download URL"
-        case .extractionFailed: return "Failed to extract model"
         }
     }
 }

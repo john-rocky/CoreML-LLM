@@ -186,10 +186,12 @@ public final class Gemma4StatefulMultimodalEngine {
     }
 
     public func load(modelDirectory: URL) async throws {
+        let mc = try ModelConfig.load(from: modelDirectory)
+        let tables = try loadGemma4FullRoPE(in: modelDirectory, rows: mc.contextLength)
         resetPersistedState()
         modelDir = modelDirectory
-        let mc = try ModelConfig.load(from: modelDirectory)
         modelConfig = mc
+        (cosFullTable, sinFullTable) = tables
 
         let mcfg = MLModelConfiguration()
         mcfg.computeUnits = cfg.computeUnits
@@ -251,7 +253,6 @@ public final class Gemma4StatefulMultimodalEngine {
         sinSlidingTable = try? Data(
             contentsOf: modelDirectory.appendingPathComponent("sin_sliding.npy"),
             options: .mappedIfSafe)
-        (cosFullTable, sinFullTable) = try loadGemma4FullRoPE(in: modelDirectory, rows: mc.contextLength)
 
         let ctx = mc.contextLength
         let W = mc.slidingWindow

@@ -150,14 +150,15 @@ public final class Gemma4StatefulEngine {
     }
 
     public func load(modelDirectory: URL) async throws {
+        let mc = try ModelConfig.load(from: modelDirectory)
+        let tables = try loadGemma4FullRoPE(in: modelDirectory, rows: mc.contextLength)
         // State handles bind to specific MLModel instances. Any persisted
         // state from a prior load points at models we're about to release;
         // drop it before we lose the binding.
         resetPersistedState()
         modelDir = modelDirectory
-        let mc = try ModelConfig.load(from: modelDirectory)
         modelConfig = mc
-        (cosFullTable, sinFullTable) = try loadGemma4FullRoPE(in: modelDirectory, rows: mc.contextLength)
+        (cosFullTable, sinFullTable) = tables
 
         let mcfg = MLModelConfiguration()
         mcfg.computeUnits = cfg.computeUnits

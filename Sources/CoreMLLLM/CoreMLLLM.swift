@@ -976,6 +976,11 @@ public final class CoreMLLLM: @unchecked Sendable {
         self.lastPromptTokenIDs = tokenIDs.map { Int32($0) }
         self.lastEmittedTokenIDs = []
 
+        // No room for an answer: an empty one, before the model runs.
+        guard Gemma4Prefill(count: tokenIDs.count, window: config.slidingWindow).fits(contextLength: config.contextLength) else {
+            return AsyncStream { $0.finish() }
+        }
+
         let mutableSelf = self
         let imgFeats = imageFeatures
         let imgTokenLimit = imageNumTokens
@@ -1063,7 +1068,7 @@ public final class CoreMLLLM: @unchecked Sendable {
                             print("[Load] prefill chunks not ready — using decode-loop prefill for \(tokens.count) tok (avoids multi-s await)")
                         }
                         let plan = Gemma4Prefill(count: tokens.count, window: engine.config.slidingWindow)
-                        let prefillLen = prefillReady ? plan.prefix(capacity: engine.prefillN) : 0
+                        let prefillLen = prefillReady ? plan.prefix(capacity: engine.prefillN, tokenIDs: tokens) : 0
 
                         if prefillLen > 0 {
                             try autoreleasepool {
@@ -1307,6 +1312,7 @@ public final class CoreMLLLM: @unchecked Sendable {
                     } else {
                         // Monolithic path
                         for (step, tid) in tokens.enumerated() {
+                            try Task.checkCancellation()
                             try autoreleasepool {
                                 if let emb = multimodalEmbedding(for: tid) {
                                     nextID = try mutableSelf.predictMonolithic(
@@ -1408,7 +1414,7 @@ public final class CoreMLLLM: @unchecked Sendable {
 
         var nextID = 0
         let plan = Gemma4Prefill(count: tokens.count, window: engine.config.slidingWindow)
-        let prefillLen = engine.hasPrefill ? plan.prefix(capacity: engine.prefillN) : 0
+        let prefillLen = engine.hasPrefill ? plan.prefix(capacity: engine.prefillN, tokenIDs: tokens) : 0
         if prefillLen > 0 {
             try autoreleasepool {
                 let batch = Array(tokens[0..<prefillLen])
@@ -1417,6 +1423,7 @@ public final class CoreMLLLM: @unchecked Sendable {
             engine.currentPosition = prefillLen
         }
         for step in prefillLen..<tokens.count {
+            try Task.checkCancellation()
             try autoreleasepool {
                 nextID = try engine.predictStep(tokenID: tokens[step], position: step,
                                                 kvOnly: plan.kvOnly(end: step + 1))

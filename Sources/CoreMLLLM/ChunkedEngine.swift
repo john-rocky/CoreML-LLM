@@ -209,13 +209,7 @@ final class ChunkedEngine {
         prefillLock.unlock()
     }
 
-    /// Warm the prefill path only. Called by the deferred-load task after
-    /// attachPrefill so the first real prefill doesn't pay the cold-compile
-    /// hit even when prefill arrived after finalPrewarm.
-    ///
-    /// Skips if the engine is already mid-conversation (currentPosition > 0)
-    /// — warmup resets KV and would corrupt the user's in-flight state.
-    /// The first real prefill pays the cold cost in that case.
+    /// Warm the prefill path only, for an idle engine: warm-up resets the live cache.
     public func warmPrefillOnly() throws {
         guard hasPrefill else { return }
         guard currentPosition == 0 else {
@@ -892,8 +886,7 @@ final class ChunkedEngine {
                 guard let engine else { return }
                 engine.attachPrefill(bp1, bp2, bp3, bp4)
                 let bgDt = CFAbsoluteTimeGetCurrent() - bgT0
-                print("[Load/bg] all 4 prefill chunks ready in \(String(format: "%.1f", bgDt))s — warming")
-                try? engine.warmPrefillOnly()
+                print("[Load/bg] all 4 prefill chunks ready in \(String(format: "%.1f", bgDt))s")
             }
             engine.setPrefillLoadTask(task)
         }
@@ -1401,7 +1394,7 @@ final class ChunkedEngine {
         }
         let N = prefillN
         let realLen = tokenIDs.count
-        guard realLen > 0, realLen <= min(N, config.slidingWindow) else {
+        guard realLen > 0, realLen <= N, realLen <= config.contextLength else {
             throw CoreMLLLMError.predictionFailed
         }
 
@@ -1423,8 +1416,10 @@ final class ChunkedEngine {
                 try restoreKVSnapshot(blobs, position: match.matchLen)
                 var nextID = 0
                 for i in match.matchLen..<tokenIDs.count {
-                    nextID = try predictStep(tokenID: tokenIDs[i], position: i,
-                                             kvOnly: kvOnly || i + 1 < realLen)
+                    try Task.checkCancellation()
+                    nextID = try autoreleasepool {
+                        try predictStep(tokenID: tokenIDs[i], position: i, kvOnly: kvOnly || i + 1 < realLen)
+                    }
                     currentPosition = i + 1
                 }
                 let dt = CFAbsoluteTimeGetCurrent() - cacheT0
@@ -1432,6 +1427,9 @@ final class ChunkedEngine {
                 print("[PrefixCache] HIT match=\(match.matchLen)/\(tokenIDs.count) " +
                       "delta=\(delta) restore+decode=\(String(format: "%.1f", dt*1000))ms")
                 return nextID
+            } catch let stop as CancellationError {
+                reset()
+                throw stop
             } catch {
                 print("[PrefixCache] restore failed (\(error)) — full prefill fallback")
                 reset()  // restore() may have left partial state

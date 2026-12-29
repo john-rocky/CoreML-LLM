@@ -49,6 +49,36 @@ final class Gemma4RoPETests: XCTestCase {
         }
     }
 
+    func testConfiguredRotation() throws {
+        let hf = dir.appendingPathComponent("hf_model")
+        try FileManager.default.createDirectory(at: hf, withIntermediateDirectories: false)
+        for nested in [true, false] {
+            for factor in [0.5, 1.0, 0.25] {
+                let text = ["rope_parameters": ["full_attention": ["partial_rotary_factor": factor]]]
+                let config: [String: Any] = nested ? ["text_config": text] : text
+                try JSONSerialization.data(withJSONObject: config).write(to: hf.appendingPathComponent("config.json"))
+                try table(0x3c00, old: true).write(to: cos)
+                try table(0, old: true).write(to: sin)
+                let (c, s) = try loadGemma4FullRoPE(in: dir, rows: 3)
+                XCTAssertEqual(c, table(0x3c00, old: factor != 0.25))
+                XCTAssertEqual(s, table(0, old: factor != 0.25))
+                XCTAssertEqual(try Data(contentsOf: cos), c)
+                XCTAssertEqual(try Data(contentsOf: sin), s)
+            }
+        }
+    }
+
+    func testMissingOrDamagedTablesExplainRecovery() throws {
+        for data in [nil, Data([0]), table(0x3c00, old: true)] {
+            try data?.write(to: cos)
+            XCTAssertThrowsError(try loadGemma4FullRoPE(in: dir, rows: 3)) { error in
+                for word in ["cos_full.npy", "sin_full.npy", "Delete", "download"] {
+                    XCTAssertTrue(error.localizedDescription.contains(word))
+                }
+            }
+        }
+    }
+
     func testReadOnly() throws {
         let c = table(0x3c00, old: true)
         let s = table(0, old: true)

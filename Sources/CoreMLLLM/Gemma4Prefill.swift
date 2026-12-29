@@ -2,9 +2,17 @@ struct Gemma4Prefill {
     let count: Int
     let window: Int
 
-    func prefix(capacity: Int) -> Int {
+    func fits(contextLength: Int) -> Bool {
+        count > 0 && count < contextLength
+    }
+
+    func prefix(capacity: Int, tokenIDs: [Int] = []) -> Int {
+        // Keep the original batch for vision groups that need attention beyond the window.
+        if capacity > window, tokenIDs.dropFirst(window).contains(where: { $0 == 258880 || $0 == 258884 }) {
+            return min(count, capacity)
+        }
         // The common mask cannot evict a key only for sliding layers.
-        min(count, capacity, window)
+        return min(count, capacity, window)
     }
 
     /// End of the prompt part that runs in ring writes of `width` tokens. No write crosses the end of the ring.

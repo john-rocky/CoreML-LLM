@@ -1,14 +1,20 @@
 import Foundation
 
+private struct InvalidRoPETables: LocalizedError {
+    var errorDescription: String? {
+        "Missing or damaged cos_full.npy or sin_full.npy. Delete the model folder and download the model again."
+    }
+}
+
 func loadGemma4FullRoPE(in directory: URL, rows: Int) throws -> (Data, Data) {
     let cosURL = directory.appendingPathComponent("cos_full.npy")
     let sinURL = directory.appendingPathComponent("sin_full.npy")
     let rowBytes = 512 * 2
 
     func read(_ url: URL) throws -> (Data, Int) {
-        let data = try Data(contentsOf: url, options: .mappedIfSafe)
-        guard data.count >= 10, data.starts(with: [0x93, 78, 85, 77, 80, 89, 1, 0]) else {
-            throw CocoaError(.fileReadCorruptFile)
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+              data.count >= 10, data.starts(with: [0x93, 78, 85, 77, 80, 89, 1, 0]) else {
+            throw InvalidRoPETables()
         }
         let offset = 10 + Int(data[8]) + 256 * Int(data[9])
         let size = data.count - offset
@@ -16,14 +22,27 @@ func loadGemma4FullRoPE(in directory: URL, rows: Int) throws -> (Data, Data) {
               let header = String(data: data[10..<offset], encoding: .ascii)?.filter({ !$0.isWhitespace }),
               header.contains("'descr':'<f2'"), header.contains("'fortran_order':False"),
               header.contains("'shape':(\(size / rowBytes),512)") else {
-            throw CocoaError(.fileReadCorruptFile)
+            throw InvalidRoPETables()
         }
         return (data, offset)
     }
 
     var (cos, c) = try read(cosURL)
     var (sin, s) = try read(sinURL)
-    guard cos.count - c == sin.count - s else { throw CocoaError(.fileReadCorruptFile) }
+    guard cos.count - c == sin.count - s else { throw InvalidRoPETables() }
+
+    let configURL = directory.appendingPathComponent("hf_model/config.json")
+    if let data = try? Data(contentsOf: configURL),
+       let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+        let text = root["text_config"] as? [String: Any] ?? root
+        let rope = text["rope_parameters"] as? [String: Any]
+        let full = rope?["full_attention"] as? [String: Any]
+        let factor = full?["partial_rotary_factor"] ?? rope?["partial_rotary_factor"] ?? text["partial_rotary_factor"]
+        if let factor = factor as? Double, factor != 0.25 {
+            return (cos, sin)
+        }
+    }
+
     let one = Float16(1).bitPattern
     func turns(_ data: Data, _ offset: Int, _ identity: UInt16) -> Bool {
         data.withUnsafeBytes { raw in

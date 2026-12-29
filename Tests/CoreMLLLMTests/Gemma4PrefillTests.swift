@@ -3,6 +3,29 @@ import XCTest
 @testable import CoreMLLLM
 
 final class Gemma4PrefillTests: XCTestCase {
+    func testVisionBatch() {
+        let plan = Gemma4Prefill(count: 1200, window: 512)
+        var tokens = Array(repeating: 1, count: plan.count)
+        tokens[511] = 258880
+        tokens[512] = 258881
+        XCTAssertEqual(plan.prefix(capacity: 1024, tokenIDs: tokens), 512)
+        tokens[512] = 258880
+        XCTAssertEqual(plan.prefix(capacity: 1024, tokenIDs: tokens), 1024)
+        XCTAssertEqual(plan.prefix(capacity: 2048, tokenIDs: tokens), 1200)
+        XCTAssertEqual(plan.prefix(capacity: 256, tokenIDs: tokens), 256)
+        tokens[512] = 1
+        tokens[1199] = 258884
+        XCTAssertEqual(plan.prefix(capacity: 1024, tokenIDs: tokens), 1024)
+        XCTAssertEqual(plan.prefix(capacity: 0, tokenIDs: tokens), 0)
+    }
+
+    func testRoomForAnswer() {
+        for count in [0, 1, 2047, 2048, 2049] {
+            let plan = Gemma4Prefill(count: count, window: 512)
+            XCTAssertEqual(plan.fits(contextLength: 2048), (1..<2048).contains(count))
+        }
+    }
+
     func testLimits() {
         for n in [0, 1, 300, 511, 512, 513, 700, 2000] {
             let plan = Gemma4Prefill(count: n, window: 512)
