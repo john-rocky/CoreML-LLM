@@ -6,21 +6,13 @@ Where [MLX Swift](https://github.com/ml-explore/mlx-swift) is the right call whe
 
 [![App Store](https://toolbox.marketingtools.apple.com/api/v2/badges/download-on-the-app-store/black/en-us?releaseDate=1735689600)](https://apps.apple.com/jp/app/models-zoo/id6762083207)
 
-## Also targeting Core AI on OS 27?
-
-If you need a Core AI `.aimodel` or want a custom model behind Apple's `LanguageModelSession`, see the [Core AI start page](https://john-rocky.github.io/core-ai/) for [CoreAIKit](https://github.com/john-rocky/coreai-kit#quickstart), model downloads, and demo apps with their tested environments. The [agent task index](https://john-rocky.github.io/core-ai/llms.txt) links the package guidance and machine-readable catalogs.
-
-CoreML-LLM remains the Core ML path documented below, with iOS 18+ / macOS 15+ support. Choose the runtime using your deployment target, model availability, and measurements on the target device.
-
-To run Gemma 4 E2B on the GPU instead of the Neural Engine, see [swift-litert-lm](https://github.com/john-rocky/swift-litert-lm). It also takes photos and audio.
-
 ## Use in your app
 
 Add the package, name a model, generate.
 
 ```swift
 // Package.swift
-.package(url: "https://github.com/john-rocky/CoreML-LLM", from: "1.9.0")
+.package(url: "https://github.com/john-rocky/CoreML-LLM", from: "1.4.0")
 ```
 
 ```swift
@@ -32,56 +24,32 @@ let answer = try await llm.generate("What is the capital of France?")
 
 `repo:` accepts a registered model id (`"gemma4-e2b"`, `"qwen3.5-0.8b"`, `"lfm2.5-350m"`, …) or a full HuggingFace path — first call downloads, later calls reuse the on-device bundle. Streaming, multi-turn chat, image / video / audio, FunctionGemma, EmbeddingGemma → [package docs (Quick Start → Swift Package)](#swift-package).
 
-## Projects using CoreML-LLM
-
-- [VivaDicta](https://github.com/n0an/VivaDicta) — an iOS and watchOS speech-to-text app. Version 3.12.0 downloads Qwen3.5 0.8B and 2B with this package's `ModelDownloader` and runs them on-device with `Qwen35MLKVGenerator` ([source](https://github.com/n0an/VivaDicta/blob/v3.12.0/Modules/LocalLLM/Sources/LocalLLM/CoreMLQwenModelManager.swift)).
-- [Jot](https://github.com/vineetu/JOT-Transcribe) — on-device dictation for Mac and iPhone. The Mac app at v1.23.2 computes its search embeddings with this package's `EmbeddingGemma` (`downloadAndLoad`, then `encode`) ([source](https://github.com/vineetu/JOT-Transcribe/blob/v1.23.2/Sources/Search/Embeddings/EmbeddingGemmaService.swift)).
-
 ## Models
 
 | Model | Size | Task | iPhone 17 Pro decode | HuggingFace |
 |---|---:|---|---:|---|
 | **Gemma 4 E2B** | 5.4 GB (4.4 GB text-only) | Text + image + video + audio | **34.2 tok/s** | [mlboydaisuke/gemma-4-E2B-coreml](https://huggingface.co/mlboydaisuke/gemma-4-E2B-coreml) |
-| **Gemma 4 E4B** | 8.16 GB multimodal / 5.5 GB text-only | Text + image + video + audio | **15.7 tok/s** | [multimodal](https://huggingface.co/mlboydaisuke/gemma-4-E4B-multimodal-coreml) · [text-only](https://huggingface.co/mlboydaisuke/gemma-4-E4B-coreml) |
+| **Gemma 4 E4B** | 5.5 GB | Text | ~14 tok/s | [mlboydaisuke/gemma-4-E4B-coreml](https://huggingface.co/mlboydaisuke/gemma-4-E4B-coreml) |
 | **Qwen3.5 2B** | 2.8 GB | Text | **~27 tok/s** | [mlboydaisuke/qwen3.5-2B-CoreML](https://huggingface.co/mlboydaisuke/qwen3.5-2B-CoreML) |
 | **Qwen3.5 0.8B** | 1.2 GB | Text | **~48 tok/s** | [mlboydaisuke/qwen3.5-0.8B-CoreML](https://huggingface.co/mlboydaisuke/qwen3.5-0.8B-CoreML) |
 | **Qwen3-VL 2B (stateful)** | 2.3 GB | Text + image | **~24 tok/s** | [mlboydaisuke/qwen3-vl-2b-stateful-coreml](https://huggingface.co/mlboydaisuke/qwen3-vl-2b-stateful-coreml) |
-| **Qwen3-VL 4B (stateful)** | 3.3 GB | Text + image | TBD (device) | [mlboydaisuke/qwen3-vl-4b-stateful-coreml](https://huggingface.co/mlboydaisuke/qwen3-vl-4b-stateful-coreml) |
-| **Qwen3-VL 8B (stateful)** | 5.9 GB | Text + image | TBD (device) | [mlboydaisuke/qwen3-vl-8b-stateful-coreml](https://huggingface.co/mlboydaisuke/qwen3-vl-8b-stateful-coreml) |
 | **LFM2.5 350M** [†](#lfm2-license) | 810 MB | Text | **52 tok/s** | [mlboydaisuke/lfm2.5-350m-coreml](https://huggingface.co/mlboydaisuke/lfm2.5-350m-coreml) |
 | **FunctionGemma-270M** | 850 MB | Function calling | (specialist) | [mlboydaisuke/functiongemma-270m-coreml](https://huggingface.co/mlboydaisuke/functiongemma-270m-coreml) |
 | **EmbeddingGemma-300M** | 295 MB | Sentence embeddings | (specialist) | [mlboydaisuke/embeddinggemma-300m-coreml](https://huggingface.co/mlboydaisuke/embeddinggemma-300m-coreml) |
 | Qwen3-VL 2B (legacy) | 2.9 GB | Text + image | ~7.5 tok/s | [mlboydaisuke/qwen3-vl-2b-coreml](https://huggingface.co/mlboydaisuke/qwen3-vl-2b-coreml) |
 | Qwen2.5 0.5B | 302 MB | Text | — | [mlboydaisuke/qwen2.5-0.5b-coreml](https://huggingface.co/mlboydaisuke/qwen2.5-0.5b-coreml) |
-| Granite 4.1 3B (preview, sideload, ANE) | 3.9 GB INT8+fp16 | Text | 14 tok/s Mac, iPhone TBD (top-1 parity 100% vs HF) | [ibm-granite/granite-4.1-3b](https://huggingface.co/ibm-granite/granite-4.1-3b) |
 
 All numbers are iPhone 17 Pro A19 Pro, 2048-token context, ANE-only (no GPU fallback at runtime unless noted). Methodology: [docs/BENCHMARKING.md](docs/BENCHMARKING.md).
 
 **Which one should I pick?**
-- Multimodal (image / video / audio), fastest → **Gemma 4 E2B** (34 tok/s)
-- Multimodal, highest quality → **Gemma 4 E4B (multimodal)** (15.7 tok/s)
+- Multimodal (image / video / audio) → **Gemma 4 E2B**
 - Image + text chat, lowest memory + fastest follow-up → **Qwen3-VL 2B (stateful)**
-- Image + text chat, higher quality → **Qwen3-VL 4B** (3.3 GB) or **8B** (5.9 GB, high-memory device)
 - Text-only, maximum quality under ≤3 GB → **Qwen3.5 2B**
-- Text-only, maximum quality → **Gemma 4 E4B (text-only)**
+- Text-only, maximum quality → **Gemma 4 E4B**
 - Text-only, fast + chat-strong → **Qwen3.5 0.8B** (48 tok/s)
 - Text-only, smallest at high tok/s on iPhone → **LFM2.5 350M** (52 tok/s, 810 MB) [†](#lfm2-license)
 - Tool / function calling → **FunctionGemma-270M**
 - Sentence embeddings / RAG → **EmbeddingGemma-300M**
-
-## Burst tok/s is only half the story
-
-The decode numbers above are **cold-burst** speed. Run the same model *continuously* and the ranking inverts: the GPU runtimes (MLX, LiteRT-LM) thermally throttle **50%+ within ~60 s**, while CoreML on the ANE barely moves — it draws **~half the power** (12.7 W vs ~24.7 W at full decode, measured on Mac), so the phone doesn't have to throttle it. Under sustained load the ANE overtakes MLX outright.
-
-![Sustained decode throttling — iPhone 17 Pro, Gemma 4 E2B 4-bit](https://raw.githubusercontent.com/john-rocky/apple-silicon-llm-bench/main/results/iphone17pro-throttle.png)
-
-| Runtime (compute) | Burst tok/s | Sustained (10 min) | Retained |
-|---|--:|--:|--:|
-| **CoreML / ANE** | 33 | **22** | **67%** |
-| MLX / GPU | 48 | 18 | 38% |
-| LiteRT-LM / GPU | 56 | 27 | 48% |
-
-Lower peak, but it sustains — and leaves the GPU free for the rest of the app. Full data + repro: [apple-silicon-llm-bench](https://github.com/john-rocky/apple-silicon-llm-bench).
 
 ## Demos
 
@@ -114,7 +82,7 @@ Set your development team → build to an iOS 18+ device → **Get Model** → d
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/john-rocky/CoreML-LLM", from: "1.9.0"),
+    .package(url: "https://github.com/john-rocky/CoreML-LLM", from: "1.4.0"),
 ]
 ```
 
@@ -198,17 +166,6 @@ pip install -r requirements.txt
 # Qwen2.5 0.5B (~2 min)
 python convert.py --model qwen2.5-0.5b --output ./output/qwen2.5-0.5b
 
-# IBM Granite 4.1 3B — dense GQA decoder (40 layers, hidden=2560), Apache 2.0.
-# Speedup-optimized chunked stateful path (Qwen3-VL Phase 1 / Qwen3.5 v1.8.0 recipe):
-# 5 INT8 chunks (8 layers each) + fp16 head + mmap embed sidecar, loaded via
-# Granite4Generator. Multipliers: embedding(×12) baked into embed_weight.bin,
-# logits(/10) baked into lm_head conv weight, attention(1/64) + residual(0.22)
-# live in the chunk graphs as scalar consts.
-python build_granite4_chunks.py \
-    --model-id ibm-granite/granite-4.1-3b \
-    --out-dir ./output/granite-4.1-3b \
-    --num-chunks 5 --nbits 8 --head-fp16
-
 # Gemma 4 — one-shot bundle builder (chunks + embeds + PLE + RoPE +
 # tokenizer + model_config.json, ready for USB sideload or HF upload)
 python build_gemma4_bundle.py --model gemma4-e2b --ctx 2048
@@ -234,9 +191,8 @@ Design docs, benchmarks, and per-model conversion notes live in [docs/](docs/REA
 
 ## What's new
 
-Current release: **v1.9.0** ([release notes](https://github.com/john-rocky/CoreML-LLM/releases/tag/v1.9.0)).
+Current release: **v1.8.0** ([release notes](https://github.com/john-rocky/CoreML-LLM/releases)).
 
-- **v1.9.0** — Gemma 4 E4B multimodal (text + image + video + audio) on iPhone 17 Pro at **15.7 tok/s** decode. Topology II 3-chunk decode (`chunk1` + `chunk2_3way` + `chunk3_3way`) + legacy 4-chunk `prefill_b8` multifunction with vision-aware bidirectional mask. E4B-built `vision.ane.mlmodelc` (output `[1, 256, 2560]`) + Conformer audio + Swift two-stage projection (1024 → 1536 → 2560, non-square `embed_proj`). New picker entry "Gemma 4 E4B (multimodal)" auto-downloads from [`mlboydaisuke/gemma-4-E4B-multimodal-coreml`](https://huggingface.co/mlboydaisuke/gemma-4-E4B-multimodal-coreml) (~8.16 GB); text-only entry kept at the existing HF repo. Build + sideload guide: [docs/E4B_MULTIMODAL_BUILD.md](docs/E4B_MULTIMODAL_BUILD.md).
 - **v1.8.0** — Qwen3.5 0.8B / 2B full-vocab rep_penalty masks iPhone A18 fp16 ANE reduction bias. 0.8B: 48 tok/s, 2B: 27 tok/s on iPhone 17 Pro, all clean output across English + Japanese. +45 % over the prior v1.x ceiling. See [docs/QWEN35_FULL_VOCAB_REP_PENALTY.md](docs/QWEN35_FULL_VOCAB_REP_PENALTY.md).
 - **v1.7.0** — Gemma 4 E2B 3-chunk decode is the picker default + multimodal opt-out toggle. The new `gemma4e2b3way` ModelInfo ships `chunk2_3way` (L8-24 merged) + `chunk3_3way` (L25-34 + lm_head) and re-uses legacy `chunk1` + 4-chunk prefill graphs (vision-aware bidirectional mask preserved). Decode `c1+c2+c4` (chunk3 nil) — 3 ANE dispatches/step, **34.2 tok/s** on iPhone 17 Pro A19 Pro. The 4-chunk legacy entry stays as `Gemma 4 E2B (4-chunk legacy)`. ModelPickerView's "Download Options → Include multimodal" toggle drops vision/video/audio encoders + sidecars when off (~1 GB savings, text-only install). finishDownload now hardlinks shared decode↔prefill weights instead of copying (`chunk1↔prefill_chunk1` and `chunk3_3way↔prefill_chunk4`, **−682 MB on disk**).
 - **v1.6.0** — Qwen3-VL 2B stateful Phase 2: cross-turn KV reuse + ANE prewarm. Same-prompt 2nd TTFT **4 s → 125 ms** (~32×), vision-chat 2nd-turn TTFT 125 ms (target was <500 ms). LCP-matched MLState resume + image-pinned-to-first-user-turn prompt builder + per-chunk dummy predict at load (231 ms total).
