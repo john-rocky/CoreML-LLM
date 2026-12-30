@@ -36,6 +36,7 @@ public final class CoreMLLLM: @unchecked Sendable {
     private var chunkedEngine: ChunkedEngine?
     private var monolithicModel: MLModel?
     private var monolithicState: MLState?
+    private var qwen35: Qwen35Chat?
 
     // LFM2: rolling conv-state passed as input/output (NOT MLState — see
     // docs/LFM2_CONVERSION_FINDINGS.md, "ANE blocker: dual-state CoreML
@@ -200,6 +201,14 @@ public final class CoreMLLLM: @unchecked Sendable {
         computeUnits: MLComputeUnits = .cpuAndNeuralEngine,
         onProgress: ((String) -> Void)? = nil
     ) async throws -> CoreMLLLM {
+        if let qwen = try await Qwen35Chat.load(from: directory, computeUnits: computeUnits, onProgress: onProgress) {
+            let llm = CoreMLLLM(
+                config: ModelConfig(modelName: qwen.name, architecture: "qwen3_5", contextLength: Qwen35Chat.contextLength),
+                tokenizer: qwen.tokenizer)
+            llm.qwen35 = qwen
+            onProgress?("Ready")
+            return llm
+        }
         onProgress?("Reading config...")
         let config = try ModelConfig.load(from: directory)
 
@@ -331,15 +340,20 @@ public final class CoreMLLLM: @unchecked Sendable {
                 (config.architecture == "lfm2" && lfm2UseCPU)
                     ? .cpuOnly
                     : computeUnits
-            let modelURL = directory.appendingPathComponent("model.mlmodelc")
+            var modelURL = directory.appendingPathComponent("model.mlmodelc")
             if FileManager.default.fileExists(atPath: modelURL.path) {
                 onProgress?("Loading model...")
-                llm.monolithicModel = try MLModel(contentsOf: modelURL, configuration: mlConfig)
             } else {
                 onProgress?("Compiling model...")
-                let pkgURL = directory.appendingPathComponent("model.mlpackage")
-                let compiled = try await MLModel.compileModel(at: pkgURL)
-                llm.monolithicModel = try MLModel(contentsOf: compiled, configuration: mlConfig)
+                modelURL = try await MLModel.compileModel(at: directory.appendingPathComponent("model.mlpackage"))
+            }
+            do {
+                llm.monolithicModel = try MLModel(contentsOf: modelURL, configuration: mlConfig)
+            } catch where mlConfig.computeUnits == .cpuAndNeuralEngine || mlConfig.computeUnits == .all {
+                // A newer OS can refuse a model on the Neural Engine that an older one took.
+                print("[Load] Not on the Neural Engine, using the GPU: \(error.localizedDescription)")
+                mlConfig.computeUnits = .cpuAndGPU
+                llm.monolithicModel = try MLModel(contentsOf: modelURL, configuration: mlConfig)
             }
             llm.monolithicState = llm.monolithicModel?.makeState()
 
@@ -721,6 +735,10 @@ public final class CoreMLLLM: @unchecked Sendable {
         computeUnits: MLComputeUnits = .cpuAndNeuralEngine,
         onProgress: ((String) -> Void)? = nil
     ) async throws -> CoreMLLLM {
+        if model.id.hasPrefix("qwen3-vl") {
+            throw CoreMLLLMError.unknownRepo(
+                "\(model.name) has a class of its own: Qwen3VL2BGenerator, or Qwen3VL2BStatefulGenerator for the stateful files.")
+        }
         let downloader = ModelDownloader.shared
         let modelURL: URL
         if let existing = downloader.localModelURL(for: model) {
@@ -842,6 +860,19 @@ public final class CoreMLLLM: @unchecked Sendable {
     public func stream(_ messages: [Message], image: CGImage? = nil,
                        audio: [Float]? = nil,
                        maxTokens: Int = 2048) async throws -> AsyncStream<String> {
+        if let qwen35 {
+            if image != nil { throw CoreMLLLMError.visionNotAvailable }
+            if audio != nil { throw CoreMLLLMError.audioNotAvailable }
+            let prompt = try qwen35.prompt(messages)
+            lastPromptTokenIDs = prompt
+            lastEmittedTokenIDs = []
+            tokensPerSecond = 0
+            guard prompt.count < contextLength else { return AsyncStream { $0.finish() } }
+            return qwen35.stream(prompt, maxTokens: maxTokens) { [weak self] ids, speed in
+                self?.lastEmittedTokenIDs = ids
+                self?.tokensPerSecond = speed
+            }
+        }
         // Process image (or reuse cached)
         var imageFeatures: MLMultiArray? = cachedImageFeatures
         if let image {
