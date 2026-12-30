@@ -54,6 +54,8 @@ func loadGemma4FullRoPE(in directory: URL, rows: Int) throws -> (Data, Data) {
     guard turns(cos, c, one) || turns(sin, s, 0) else { return (cos, sin) }
 
     func fix(_ data: inout Data, _ offset: Int, _ identity: UInt16) {
+        // The file is mapped, and on an iPhone a write into the mapped pages ends the app: change a copy.
+        data = data.withUnsafeBytes { Data(bytes: $0.baseAddress!, count: $0.count) }
         data.withUnsafeMutableBytes { raw in
             let words = raw.bindMemory(to: UInt16.self)
             for i in stride(from: offset / 2 + 64, to: words.count, by: 256) {
