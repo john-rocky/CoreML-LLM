@@ -11,12 +11,6 @@
 //   chunk_3.mlpackage  stateless, reads kv13/14 (KV-shared layers)
 //   chunk_4.mlpackage  stateless, reads kv13/14 + lm_head + argmax
 //
-// Sidecars (embed_tokens_q8.bin, embed_tokens_per_layer_q8.bin,
-// per_layer_projection.bin, cos_sliding.npy / sin_sliding.npy /
-// cos_full.npy / sin_full.npy, model_config.json) are reused unchanged
-// from the existing v1.4.0 build pipeline. The engine reads them via
-// the same EmbeddingLookup helper ChunkedEngine uses.
-//
 // Sliding KV is a ring buffer: writes go to slot
 // `ring_pos = current_pos % W` (Swift precomputes; the chunk graphs
 // take it as a separate int32 input). The matching causal mask is
@@ -27,8 +21,7 @@
 //  - cross-turn KV reuse via LCP-match (Phase 2a, b5fef64)
 //  - multifunction `prefill_bN` (Phase 2b) — when the loaded mlpackages
 //    carry a `prefill_b<T>` function on every chunk, prefill batches T
-//    tokens per forward and falls back to T=1 for the tail (or when a
-//    sliding-cache wrap would split the write)
+//    tokens; past the sliding window only for T <= 8, else T=1 there.
 //  - T=1 decode loop (multifunction decode is not pursued — decode is
 //    bandwidth-bound, batching gives no win)
 //  - text-only (vision/audio stays on the existing CoreMLLLM path)
@@ -157,13 +150,15 @@ public final class Gemma4StatefulEngine {
     }
 
     public func load(modelDirectory: URL) async throws {
+        let mc = try ModelConfig.load(from: modelDirectory)
+        let tables = try loadGemma4FullRoPE(in: modelDirectory, rows: mc.contextLength)
         // State handles bind to specific MLModel instances. Any persisted
         // state from a prior load points at models we're about to release;
         // drop it before we lose the binding.
         resetPersistedState()
         modelDir = modelDirectory
-        let mc = try ModelConfig.load(from: modelDirectory)
         modelConfig = mc
+        (cosFullTable, sinFullTable) = tables
 
         let mcfg = MLModelConfiguration()
         mcfg.computeUnits = cfg.computeUnits
@@ -231,12 +226,6 @@ public final class Gemma4StatefulEngine {
                 options: .mappedIfSafe)
             sinSlidingTable = try? Data(
                 contentsOf: modelDirectory.appendingPathComponent("sin_sliding.npy"),
-                options: .mappedIfSafe)
-            cosFullTable = try? Data(
-                contentsOf: modelDirectory.appendingPathComponent("cos_full.npy"),
-                options: .mappedIfSafe)
-            sinFullTable = try? Data(
-                contentsOf: modelDirectory.appendingPathComponent("sin_full.npy"),
                 options: .mappedIfSafe)
             let ctx = mc.contextLength
             let W = mc.slidingWindow
@@ -340,12 +329,6 @@ public final class Gemma4StatefulEngine {
             options: .mappedIfSafe)
         sinSlidingTable = try? Data(
             contentsOf: modelDirectory.appendingPathComponent("sin_sliding.npy"),
-            options: .mappedIfSafe)
-        cosFullTable = try? Data(
-            contentsOf: modelDirectory.appendingPathComponent("cos_full.npy"),
-            options: .mappedIfSafe)
-        sinFullTable = try? Data(
-            contentsOf: modelDirectory.appendingPathComponent("sin_full.npy"),
             options: .mappedIfSafe)
 
         // Allocate reusable mask + position scratch.
@@ -539,7 +522,7 @@ public final class Gemma4StatefulEngine {
 
     private func step(token: Int32, position: Int,
                        states: (s1: MLState, s2: MLState),
-                       opts: MLPredictionOptions) async throws -> Int32 {
+                       opts: MLPredictionOptions, kvOnly: Bool = false) async throws -> Int32 {
         guard let mc = modelConfig else {
             throw CoreMLLLMError.modelNotFound("not loaded")
         }
@@ -597,6 +580,7 @@ public final class Gemma4StatefulEngine {
         ])
         let out2 = try await chunk2!.prediction(
             from: p2, using: states.s2, options: opts)
+        if kvOnly { return 0 }
         guard let h2 = out2.featureValue(for: "hidden_states_out"),
               let kv13k = out2.featureValue(for: "kv13_k"),
               let kv13v = out2.featureValue(for: "kv13_v"),
@@ -694,15 +678,15 @@ public final class Gemma4StatefulEngine {
             to: UInt16.self, capacity: T * ctx)
         let ms = batchMaskSliding!.dataPointer.bindMemory(
             to: UInt16.self, capacity: T * W)
+        let plan = Gemma4Prefill(count: startPos + T, window: W)
         for t in 0..<T {
             let p = startPos + t
             // Full mask row: positions [0, p] valid.
             let full = min(max(p, 0), ctx - 1)
             for i in 0..<ctx { mf[t * ctx + i] = i <= full ? 0 : neg }
-            // Sliding LEFT-aligned: first (p+1) slots valid for p<W,
-            // all W for p>=W. (Same rule as the T=1 path.)
-            let valid = min(p + 1, W)
-            for i in 0..<W { ms[t * W + i] = i < valid ? 0 : neg }
+            // The whole write is in the ring before attention, so later tokens are hidden.
+            let hidden = plan.hiddenSlots(position: p, end: startPos + T)
+            for i in 0..<W { ms[t * W + i] = hidden.contains(i) ? neg : 0 }
         }
     }
 
@@ -731,14 +715,10 @@ public final class Gemma4StatefulEngine {
         }
     }
 
-    /// Run one T=N prefill window through the four chunk prefill_bN
-    /// functions. Consumes `inputIds[startPos ..< startPos+T]` at
-    /// sequence positions `[position, position+T)`. State buffers
-    /// advance T slots. Returns the chunk_4 argmax for the LAST batch
-    /// position (the prefill's auto-emitted next token).
+    // Intermediate batches need only the two state owners.
     private func prefillStep(inputIds: [Int32], startBatch: Int, position: Int,
                               T: Int, states: (s1: MLState, s2: MLState),
-                              opts: MLPredictionOptions) async throws -> Int32 {
+                              opts: MLPredictionOptions, kvOnly: Bool) async throws -> Int32 {
         guard let mc = modelConfig,
               let c1 = chunk1Prefill, let c2 = chunk2Prefill,
               let c3 = chunk3Prefill,
@@ -816,6 +796,7 @@ public final class Gemma4StatefulEngine {
             "current_pos": fvPos, "ring_pos": fvRing,
         ])
         let out2 = try await c2.prediction(from: p2, using: states.s2, options: opts)
+        if kvOnly { return 0 }
         guard let h2 = out2.featureValue(for: "hidden_states_out"),
               let kv13k = out2.featureValue(for: "kv13_k"),
               let kv13v = out2.featureValue(for: "kv13_v"),
@@ -857,11 +838,8 @@ public final class Gemma4StatefulEngine {
         return tokArr.dataPointer.bindMemory(to: Int32.self, capacity: 1)[0]
     }
 
-    // MARK: - Generate (T=1 prefill + T=1 decode, cross-turn KV reuse)
+    // MARK: - Generate
 
-    /// Runs the prompt through chunks (T=1 prefill, slow but correct),
-    /// then continues decoding up to maxNewTokens.
-    ///
     /// Phase 2a: cross-turn KV reuse. If `persistedInputIds` is a strict
     /// prefix of `inputIds` and both states are still bound, skip prefill
     /// of the matching prefix and resume at the LCP boundary. Otherwise
@@ -937,22 +915,17 @@ public final class Gemma4StatefulEngine {
         var prefillPredicted: Int32 = 0
 
         let t0 = CFAbsoluteTimeGetCurrent()
-        // Phase 2b — batched prefill with multifunction `prefill_bN` when
-        // available. Constraint: ring_pos+T <= W (no mid-batch wrap on the
-        // sliding cache). For position < W we never wrap; once position
-        // crosses W we fall back to T=1 for any window that would wrap.
         var i = resumeAt
         var batchedSteps = 0
         var t1Steps = 0
-        let W = mc.slidingWindow
+        let plan = Gemma4Prefill(count: inputIds.count, window: mc.slidingWindow)
         if hasMultifunctionPrefill {
             let T = prefillT
-            while i + T <= inputIds.count {
-                let ringStart = position % W
-                if ringStart + T > W { break }   // wrap — fall back to T=1
+            let end = plan.batchEnd(from: resumeAt, width: T)
+            while i < end {
                 prefillPredicted = try await prefillStep(
                     inputIds: inputIds, startBatch: i, position: position,
-                    T: T, states: (state1, state2), opts: opts)
+                    T: T, states: (state1, state2), opts: opts, kvOnly: plan.kvOnly(end: i + T))
                 lastToken = inputIds[i + T - 1]
                 position += T
                 i += T
@@ -963,7 +936,7 @@ public final class Gemma4StatefulEngine {
             let tok = inputIds[j]
             prefillPredicted = try await step(
                 token: tok, position: position,
-                states: (state1, state2), opts: opts)
+                states: (state1, state2), opts: opts, kvOnly: plan.kvOnly(end: j + 1))
             lastToken = tok
             position += 1
             t1Steps += 1
@@ -1075,15 +1048,14 @@ public final class Gemma4StatefulEngine {
         var prefillPredicted: Int32 = 0
         var batchedSteps = 0
         var t1Steps = 0
-        let W = mc.slidingWindow
+        let plan = Gemma4Prefill(count: inputIds.count, window: mc.slidingWindow)
 
         let t0 = CFAbsoluteTimeGetCurrent()
         var i = resumeAt
         if hasMultifunctionPrefill {
             let T = prefillT
-            while i + T <= inputIds.count {
-                let ringStart = position % W
-                if ringStart + T > W { break }
+            let end = plan.batchEnd(from: resumeAt, width: T)
+            while i < end {
                 prefillPredicted = try await prefillStep1Chunk(
                     inputIds: inputIds, startBatch: i, position: position,
                     T: T, state: state, opts: opts)

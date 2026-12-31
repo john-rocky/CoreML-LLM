@@ -137,9 +137,9 @@ HF transformers also applies V-norm without scale: `Gemma4RMSNorm(head_dim, with
 
 Separate cos/sin tables per type:
 - Sliding: head_dim=256 → 128 pairs.
-- Full: head_dim=512 → 256 pairs, 25% rotated = 128 pairs rotated.
+- Full: head_dim=512 → 256 pairs, 64 rotating pairs (128 components) and 192 identity pairs.
 
-Our runtime builds both tables (`ChunkedEngine.swift:810-822`).
+The converter builds the tables and `ChunkedEngine` loads them from NumPy files.
 
 ### 4.4 Causal + sliding mask
 

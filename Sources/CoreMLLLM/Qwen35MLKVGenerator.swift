@@ -262,6 +262,7 @@ public final class Qwen35MLKVGenerator {
         var nextToken: Int32 = -1
         let lastPrefillT = inputIds.count - 1
         for (t, tok) in inputIds.enumerated() {
+            try Task.checkCancellation()
             if t < lastPrefillT {
                 try await stepPredictPrefillOnly(token: tok, position: t, opts: opts)
             } else {
@@ -277,7 +278,7 @@ public final class Qwen35MLKVGenerator {
         var produced: [Int32] = []
         for step in 0..<maxNewTokens {
             let pos = S + step
-            if pos >= cfg.maxSeq { break }
+            if pos >= cfg.maxSeq || Task.isCancelled { break }
             produced.append(nextToken)
             generatedIds = produced
             stepCount += 1

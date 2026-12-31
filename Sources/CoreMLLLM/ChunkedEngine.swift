@@ -209,13 +209,7 @@ final class ChunkedEngine {
         prefillLock.unlock()
     }
 
-    /// Warm the prefill path only. Called by the deferred-load task after
-    /// attachPrefill so the first real prefill doesn't pay the cold-compile
-    /// hit even when prefill arrived after finalPrewarm.
-    ///
-    /// Skips if the engine is already mid-conversation (currentPosition > 0)
-    /// — warmup resets KV and would corrupt the user's in-flight state.
-    /// The first real prefill pays the cold cost in that case.
+    /// Warm the prefill path only, for an idle engine: warm-up resets the live cache.
     public func warmPrefillOnly() throws {
         guard hasPrefill else { return }
         guard currentPosition == 0 else {
@@ -722,8 +716,13 @@ final class ChunkedEngine {
         // RoPE tables
         let cosS = try? Data(contentsOf: directory.appendingPathComponent("cos_sliding.npy"), options: .mappedIfSafe)
         let sinS = try? Data(contentsOf: directory.appendingPathComponent("sin_sliding.npy"), options: .mappedIfSafe)
-        let cosF = try? Data(contentsOf: directory.appendingPathComponent("cos_full.npy"), options: .mappedIfSafe)
-        let sinF = try? Data(contentsOf: directory.appendingPathComponent("sin_full.npy"), options: .mappedIfSafe)
+        let cosF, sinF: Data?
+        if config.architecture == "gemma4" {
+            (cosF, sinF) = try loadGemma4FullRoPE(in: directory, rows: config.contextLength)
+        } else {
+            cosF = try? Data(contentsOf: directory.appendingPathComponent("cos_full.npy"), options: .mappedIfSafe)
+            sinF = try? Data(contentsOf: directory.appendingPathComponent("sin_full.npy"), options: .mappedIfSafe)
+        }
 
         // Prefill N: read from model input shape or default 512
         // Fallback default matches v1.2.0+ ship (PREFILL_N=1024). Older
@@ -887,8 +886,7 @@ final class ChunkedEngine {
                 guard let engine else { return }
                 engine.attachPrefill(bp1, bp2, bp3, bp4)
                 let bgDt = CFAbsoluteTimeGetCurrent() - bgT0
-                print("[Load/bg] all 4 prefill chunks ready in \(String(format: "%.1f", bgDt))s — warming")
-                try? engine.warmPrefillOnly()
+                print("[Load/bg] all 4 prefill chunks ready in \(String(format: "%.1f", bgDt))s")
             }
             engine.setPrefillLoadTask(task)
         }
@@ -1073,7 +1071,7 @@ final class ChunkedEngine {
     private var lsProbeMatch: Int = 0
 
     func predictStep(tokenID: Int, position: Int,
-                     imageEmbedding: MLMultiArray? = nil) throws -> Int {
+                     imageEmbedding: MLMultiArray? = nil, kvOnly: Bool = false) throws -> Int {
         let ctx = config.contextLength
         let W = config.slidingWindow
         let hidden = config.hiddenSize
@@ -1104,6 +1102,12 @@ final class ChunkedEngine {
         }
         let t1 = CFAbsoluteTimeGetCurrent()
         profileEmbed += (t1 - t0)
+        defer {
+            if kvOnly {
+                profilePredict += CFAbsoluteTimeGetCurrent() - t1
+                profileCount += 1
+            }
+        }
 
         let maskFull = try makeCausalMask(position: position, length: ctx)
         let maskSliding = try makeSlidingCausalMask(position: position, W: W)
@@ -1181,6 +1185,7 @@ final class ChunkedEngine {
         let tC1End = CFAbsoluteTimeGetCurrent()
         profileCopyBack += (tC1End - tC1Cb0)
         profileC1 += (tC1End - tC1Start)
+        if kvOnly && is3ChunkTopoI { return 0 }
 
         // Chunk 2 — input dict depends on topology.
         //   4-chunk / Topology II: chunk2 is an own-KV block (takes K_sliding_in/...).
@@ -1282,6 +1287,8 @@ final class ChunkedEngine {
         lastKV14K = kv14_k; lastKV14V = kv14_v
         let tC2End = CFAbsoluteTimeGetCurrent()
         profileC2 += (tC2End - tC2Start)
+        // Later chunks read shared KV and cannot affect the next step.
+        if kvOnly { return 0 }
 
         let shared: [String: MLFeatureValue] = [
             "causal_mask_full": MLFeatureValue(multiArray: maskFull),
@@ -1378,7 +1385,8 @@ final class ChunkedEngine {
 
     func runPrefill(tokenIDs: [Int], imageFeatures: MLMultiArray? = nil,
                     imageNumTokens: Int = 256,
-                    audioFeatures: MLMultiArray? = nil, audioNumTokens: Int = 50) throws -> Int {
+                    audioFeatures: MLMultiArray? = nil, audioNumTokens: Int = 50,
+                    kvOnly: Bool = false) throws -> Int {
         quiesceCopyBacks()
         guard let p1 = prefillChunk1, let p2 = prefillChunk2,
               let p3 = prefillChunk3, let p4 = prefillChunk4 else {
@@ -1386,7 +1394,9 @@ final class ChunkedEngine {
         }
         let N = prefillN
         let realLen = tokenIDs.count
-        precondition(realLen > 0 && realLen <= N)
+        guard realLen > 0, realLen <= N, realLen <= config.contextLength else {
+            throw CoreMLLLMError.predictionFailed
+        }
 
         // ---- Prefix cache lookup (text-only) -----------------------------
         // If a previously cached snapshot covers a prefix of this prompt,
@@ -1398,7 +1408,7 @@ final class ChunkedEngine {
            imageFeatures == nil, audioFeatures == nil,
            let match = cache.longestPrefixMatch(tokenIDs: tokenIDs),
            match.matchLen >= prefixCacheMinHit,
-           match.matchLen < tokenIDs.count {
+           kvOnly || match.matchLen < tokenIDs.count {
             let cacheT0 = CFAbsoluteTimeGetCurrent()
             do {
                 let blobs = try PrefixCache.readBlob(at: match.blobURL,
@@ -1406,7 +1416,10 @@ final class ChunkedEngine {
                 try restoreKVSnapshot(blobs, position: match.matchLen)
                 var nextID = 0
                 for i in match.matchLen..<tokenIDs.count {
-                    nextID = try predictStep(tokenID: tokenIDs[i], position: i)
+                    try Task.checkCancellation()
+                    nextID = try autoreleasepool {
+                        try predictStep(tokenID: tokenIDs[i], position: i, kvOnly: kvOnly || i + 1 < realLen)
+                    }
                     currentPosition = i + 1
                 }
                 let dt = CFAbsoluteTimeGetCurrent() - cacheT0
@@ -1414,6 +1427,9 @@ final class ChunkedEngine {
                 print("[PrefixCache] HIT match=\(match.matchLen)/\(tokenIDs.count) " +
                       "delta=\(delta) restore+decode=\(String(format: "%.1f", dt*1000))ms")
                 return nextID
+            } catch let stop as CancellationError {
+                reset()
+                throw stop
             } catch {
                 print("[PrefixCache] restore failed (\(error)) — full prefill fallback")
                 reset()  // restore() may have left partial state
@@ -1446,7 +1462,7 @@ final class ChunkedEngine {
             || lastPromptTid == AUDIO_TOKEN_ID
             || lastPromptTid == VIDEO_TOKEN_ID
         let hasMultimodalFeatures = imageFeatures != nil || audioFeatures != nil
-        let pendingSkip = pendingSkipEnabled && realLen >= 2
+        let pendingSkip = pendingSkipEnabled && !kvOnly && realLen >= 2
             && !lastIsMultimodal && !hasMultimodalFeatures
 
         let prefillTokens: [Int] = pendingSkip
@@ -1521,6 +1537,21 @@ final class ChunkedEngine {
                                      realLen: prefillLen, hd: hd)
         }
 
+        func savePrefix() {
+            if let cache = prefixCache, imageFeatures == nil, audioFeatures == nil {
+                do {
+                    let blobs = captureKVSnapshot()
+                    try cache.store(tokenIDs: tokenIDs, buffers: blobs, position: realLen)
+                } catch {
+                    print("[PrefixCache] store failed: \(error)")
+                }
+            }
+        }
+        if kvOnly {
+            savePrefix()
+            return 0
+        }
+
         let kv13_k = out2.featureValue(for: "kv13_k")!.multiArrayValue!
         let kv13_v = out2.featureValue(for: "kv13_v")!.multiArrayValue!
         let kv14_k = out2.featureValue(for: "kv14_k")!.multiArrayValue!
@@ -1554,14 +1585,7 @@ final class ChunkedEngine {
                   "prefill=\(String(format: "%.1f", preDecodeTotal*1000))ms " +
                   "(\(prefillLen) prefilled + 1 pending)")
             let nextToken = try predictStep(tokenID: lastPromptTid, position: realLen - 1)
-            if let cache = prefixCache {
-                do {
-                    let blobs = captureKVSnapshot()
-                    try cache.store(tokenIDs: tokenIDs, buffers: blobs, position: realLen)
-                } catch {
-                    print("[PrefixCache] store failed: \(error)")
-                }
-            }
+            savePrefix()
             return nextToken
         }
 
@@ -1630,18 +1654,7 @@ final class ChunkedEngine {
 
         let nextToken = out4.featureValue(for: "token_id")!.multiArrayValue![0].intValue
 
-        // Snapshot the KV state for future prefix-match hits. Text-only and
-        // only when caching is enabled. Multimodal snapshots are skipped
-        // (image/audio embeddings aren't part of the cache key contract).
-        if let cache = prefixCache, imageFeatures == nil, audioFeatures == nil {
-            do {
-                let blobs = captureKVSnapshot()
-                try cache.store(tokenIDs: tokenIDs, buffers: blobs, position: realLen)
-            } catch {
-                print("[PrefixCache] store failed: \(error)")
-            }
-        }
-
+        savePrefix()
         return nextToken
     }
 
