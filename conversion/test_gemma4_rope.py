@@ -1,12 +1,14 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import torch
 
 import build_functiongemma_bundle
 import build_gemma4_bundle
+import generate_rope
 from generate_rope import generate_rope_tables, proportional_inv_freq
 from models.gemma4 import Gemma4Config, Gemma4Model
 from remake_tables import remake
@@ -17,6 +19,24 @@ class Gemma4RoPETests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+
+    def test_gemma4_cli_matches_transformers(self):
+        from transformers.models.gemma4.configuration_gemma4 import Gemma4TextConfig
+        from transformers.models.gemma4.modeling_gemma4 import Gemma4TextRotaryEmbedding
+
+        # The CLI must select Gemma 4's partial rotation even though the helper
+        # defaults to full rotation for other callers.
+        args = ["generate_rope.py", "--output", str(self.root), "--max-positions", "16"]
+        with patch("sys.argv", args):
+            generate_rope.main()
+
+        rope = Gemma4TextRotaryEmbedding(Gemma4TextConfig())
+        positions = torch.arange(16)[None, :]
+        cos, sin = rope(torch.empty(1, dtype=torch.float16), positions, "full_attention")
+        for name, expected in (("cos_full", cos), ("sin_full", sin)):
+            saved = np.load(self.root / f"{name}.npy")
+            self.assertEqual(saved.dtype, np.float16)
+            np.testing.assert_array_equal(saved, expected[0].numpy())
 
     def test_generators(self):
         for params, count, scale in [({}, 256, 1), ({"partial_rotary_factor": 0.25}, 64, 1),
